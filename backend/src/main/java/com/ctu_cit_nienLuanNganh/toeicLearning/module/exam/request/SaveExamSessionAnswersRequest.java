@@ -7,10 +7,13 @@ import lombok.Setter;
 
 import java.util.List;
 
+/**
+ * Payload gửi lên PATCH /api/exam/sessions/{sessionId}/answers mỗi lần frontend autosave đáp án nháp.
+ */
 @Getter
 @Setter
 public class SaveExamSessionAnswersRequest {
     @Valid
     @Size(max = 200)
-    private List<SubmitExamAnswer.SingleAnswerRequest> answers;
+    private List<SubmitExamAnswer.SingleAnswerRequest> answers; // Toàn bộ đáp án đang chọn của phiên
 }

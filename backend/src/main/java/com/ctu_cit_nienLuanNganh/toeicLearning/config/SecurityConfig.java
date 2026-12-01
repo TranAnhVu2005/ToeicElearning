@@ -24,9 +24,16 @@ import org.springframework.beans.factory.annotation.Value;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * Cấu hình bảo mật trung tâm của Spring Security theo mô hình stateless JWT Bearer.
+ * Nguyên tắc cốt lõi:
+ * - Deny-by-default: mọi endpoint đều yêu cầu xác thực ({@code anyRequest().authenticated()}) trừ danh sách public khai báo tường minh.
+ * - Gắn {@link JwtAuthenticationFilter} trước {@code UsernamePasswordAuthenticationFilter} để đọc token và nạp principal.
+ * - Chuẩn hóa lỗi 401/403 qua {@link JwtAuthenticationEntryPoint} và {@link JwtAccessDeniedHandler}.
+ */
 @Configuration
 @EnableWebSecurity
-@EnableMethodSecurity // Sử dụng sau này cho các controller
+@EnableMethodSecurity // Bật kiểm tra phân quyền mức method (@PreAuthorize) nếu controller cần
 @RequiredArgsConstructor
 public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthFilter;
@@ -39,6 +46,14 @@ public class SecurityConfig {
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
 
+    /**
+     * Khai báo chuỗi filter bảo mật HTTP:
+     * - CORS theo whitelist origin; tắt CSRF vì dùng Bearer header thay vì cookie tự gửi.
+     * - Danh sách public routes: đăng ký/đăng nhập/Google OAuth, AI chat/TTS không cần đăng nhập (riêng voice-chat bắt buộc đăng nhập),
+     *   catalog đề thi/access/parts/comments, media local fallback, và webhook/return URL từ cổng PayOS.
+     * - Nhóm quản trị {@code /api/admin/**} khóa cứng {@code ROLE_ADMIN}; mọi route còn lại phải có JWT hợp lệ.
+     * - Bổ sung security headers: chặn nhúng iframe (DENY), HSTS, Referrer-Policy và chỉ mở microphone cho chính origin phục vụ tính năng voice chat.
+     */
     @Bean
     SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -85,6 +100,10 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /**
+     * Cấu hình CORS: gom origin từ {@code app.cors.allowed-origins} và {@code app.frontend-url},
+     * loại bỏ giá trị mẫu và cấm tuyệt đối wildcard {@code *} (fail-fast lúc khởi động nếu cấu hình sai).
+     */
     @Bean
     public CorsConfigurationSource corsConfigurationSource(){
         CorsConfiguration config = new CorsConfiguration();
@@ -119,6 +138,7 @@ public class SecurityConfig {
         return source;
     }
 
+    // Bean băm và kiểm tra mật khẩu người dùng bằng thuật toán BCrypt
     @Bean
     PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();

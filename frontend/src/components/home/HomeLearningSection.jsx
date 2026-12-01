@@ -1,3 +1,8 @@
+/**
+ * Khối giới thiệu lộ trình học và nhân vật đồng hành Nuna trên trang chủ (HomePage).
+ * Cho phép người dùng bấm vào ảnh chú cún Nuna để xoay vòng qua 4 biểu cảm/vai trò hỗ trợ,
+ * hoặc bấm "Trò chuyện với Nuna" để phát sự kiện mở sẵn khung chat AiAssistantWidget kèm câu hỏi mẫu.
+ */
 import React, { useState } from 'react';
 import { ArrowRight, MessageSquareText } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -72,7 +77,7 @@ const HomeLearningSection = () => {
           </div>
         </div>
 
-        {/* Nuna Editorial Companion Strip */}
+        {/* Khung giới thiệu chú cún Nuna: bấm ảnh để đổi biểu cảm, bấm nút xanh để gọi CustomEvent mở widget AI */}
         <div className="mt-10 border border-[#E4E4E7] bg-white p-6 sm:p-8">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-col items-center gap-5 text-center sm:flex-row sm:text-left">

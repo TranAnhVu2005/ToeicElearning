@@ -1,3 +1,7 @@
+/**
+ * Bảng tóm tắt cấu trúc bài thi TOEIC (Listening 100 câu / 45 phút và Reading 100 câu / 75 phút)
+ * hiển thị trên trang chủ (HomePage) để người mới nắm nhanh phạm vi từng Part 1–7.
+ */
 import React from 'react';
 
 const overviewRows = [

@@ -24,6 +24,11 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
+/**
+ * Service gửi email HTML (giao diện kiểu Google Classroom) bất đồng bộ qua SMTP Gmail cho các sự kiện lớp học:
+ * bài tập mới, đổi hạn nộp, thông báo bảng tin và lời mời tham gia lớp.
+ * Được gọi từ ClassroomService và AssignmentService.
+ */
 @Service
 @Slf4j
 public class ClassroomEmailService {
@@ -44,11 +49,13 @@ public class ClassroomEmailService {
     @Value("${app.frontend-url:http://localhost:5173}")
     private String frontendUrl;
 
+    /** Kiểm tra biến môi trường SMTP Gmail đã được cấu hình đầy đủ hay chưa (nếu chưa thì bỏ qua gửi mail im lặng). */
     public boolean isConfigured() {
         return mailUsername != null && !mailUsername.trim().isEmpty()
                 && mailPassword != null && !mailPassword.trim().isEmpty();
     }
 
+    /** Chuẩn hóa URL frontend dùng gắn vào các nút liên kết trong nội dung email. */
     public String getEffectiveFrontendUrl() {
         String base = (frontendUrl == null || frontendUrl.isBlank())
                 ? "http://localhost:5173"
@@ -56,6 +63,7 @@ public class ClassroomEmailService {
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
 
+    /** Gửi email thông báo bài tập mới (Đề thi hoặc PDF) kèm nút mở nhanh tới toàn bộ học viên APPROVED. */
     public void sendNewAssignmentEmails(Classroom classroom, Assignment assignment, User teacher, List<User> students) {
         if (!isConfigured() || students == null || students.isEmpty()) {
             return;
@@ -111,6 +119,7 @@ public class ClassroomEmailService {
         }
     }
 
+    /** Gửi email báo hạn nộp mới khi giáo viên chỉnh sửa deadline bài tập. */
     public void sendDeadlineUpdatedEmails(Classroom classroom, Assignment assignment, User teacher, List<User> students) {
         if (!isConfigured() || students == null || students.isEmpty()) {
             return;
@@ -152,6 +161,7 @@ public class ClassroomEmailService {
         }
     }
 
+    /** Gửi email thông báo bảng tin (Stream) tới danh sách học viên đang học trong lớp. */
     public void sendAnnouncementEmails(Classroom classroom, String title, String content, User teacher, List<User> students) {
         if (!isConfigured() || students == null || students.isEmpty()) {
             return;
@@ -185,6 +195,10 @@ public class ClassroomEmailService {
         }
     }
 
+    /**
+     * Gửi email mời tham gia lớp kèm mã lớp 8 ký tự.
+     * Nếu học viên đã được tự động duyệt (autoApproved=true) thì dẫn thẳng vào /classrooms, ngược lại gắn ?joinCode=.
+     */
     public void sendClassroomInvitationEmail(
             Classroom classroom,
             User teacher,
@@ -234,6 +248,7 @@ public class ClassroomEmailService {
         sendEmailAsync(recipientEmail.trim(), subject, html);
     }
 
+    /** Đẩy tác vụ gửi SMTP sang luồng bất đồng bộ để không làm chậm HTTP response khi mời nhiều học viên. */
     private void sendEmailAsync(String toEmail, String subject, String htmlBody) {
         CompletableFuture.runAsync(() -> {
             try {
@@ -244,6 +259,10 @@ public class ClassroomEmailService {
         });
     }
 
+    /**
+     * Tự mở kết nối SMTP trực tiếp (không phụ thuộc spring-boot-starter-mail):
+     * ưu tiên SSL ngầm định cổng 465, nếu thất bại sẽ tự fallback sang STARTTLS cổng 587.
+     */
     private void sendEmailViaSmtp(String toEmail, String subject, String htmlBody) throws IOException {
         String host = (smtpHost == null || smtpHost.isBlank()) ? "smtp.gmail.com" : smtpHost.trim();
         int port = smtpPort > 0 ? smtpPort : 465;
@@ -432,6 +451,7 @@ public class ClassroomEmailService {
                 + "</body></html>";
     }
 
+    /** Escape ký tự HTML đặc biệt để tránh chèn thẻ HTML/XSS vào nội dung email từ dữ liệu người dùng nhập. */
     private String safe(String input) {
         if (input == null) {
             return "";

@@ -1,3 +1,7 @@
+/**
+ * Trang Quản lý đề thi TOEIC (/admin/tests và nhúng làm Studio soạn đề riêng trong ClassroomsPage khi truyền prop classroomScope).
+ * Hỗ trợ lọc đề Đã xuất bản / Bản nháp, mở trình soạn thảo toàn màn hình cho 7 Part chuẩn ETS, auto-save localStorage và upload audio/ảnh lên Cloudinary.
+ */
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -567,7 +571,9 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
   const [formCoverImageUrl, setFormCoverImageUrl] = useState('');
   const [coverImagePreviewUrl, setCoverImagePreviewUrl] = useState('');
   const [formClearCoverImage, setFormClearCoverImage] = useState(false);
+  // Lưu snapshot JSON của formParts lúc vừa tải từ server để biết lúc bấm Lưu có thay đổi câu hỏi không (quyết định gọi PATCH metadata hay PUT toàn bộ đề)
   const editPartsBaselineRef = useRef({ testId: null, serialized: null });
+  // Chặn bấm Lưu / Xóa đúp khi request trước chưa phản hồi xong
   const saveInFlightRef = useRef(false);
   const deleteInFlightRef = useRef(false);
   const [formStatus, setFormStatus] = useState('PUBLISHED'); // 'DRAFT' | 'PUBLISHED'
@@ -590,6 +596,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
   // Modal phóng to xem ảnh sắc nét
   const [previewImageModalUrl, setPreviewImageModalUrl] = useState(null);
 
+  // Dọn dẹp Blob preview của ảnh bìa nếu component unmount hoặc đổi ảnh khác trước khi upload xong
   useEffect(() => () => {
     if (coverImagePreviewUrl.startsWith('blob:')) URL.revokeObjectURL(coverImagePreviewUrl);
   }, [coverImagePreviewUrl]);
@@ -608,7 +615,8 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
   const [actionLoading, setActionLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Auto-Save and Draft Recovery (Hybrid Architecture: Per-Test Debounced LocalStorage + 30s Smart Server Sync)
+  // Cơ chế lưu nháp tự động: tách key localStorage riêng cho tạo mới và sửa từng đề để không ghi đè lẫn nhau;
+  // nội dung đang gõ được debounce 2.5s lưu vào localStorage, còn đồng bộ lên server thực hiện khi bấm Lưu hoặc Ctrl+S.
   const AUTOSAVE_STORAGE_KEY = classroomScope
     ? `toeic_exam_studio_autosave_class_${classroomScope}`
     : 'toeic_exam_studio_autosave';
@@ -622,6 +630,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     [AUTOSAVE_STORAGE_KEY]
   );
   const isDirtyRef = useRef(false);
+  // Chống race condition khi admin đóng/mở sửa nhiều đề liên tiếp
   const editLoadRequestRef = useRef(0);
   const [isLoadingTestDetail, setIsLoadingTestDetail] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
@@ -1090,7 +1099,8 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     }
   }, [AUTOSAVE_STORAGE_KEY, classroomScope, getAutosaveStorageKey]);
 
-  // Open Edit Builder
+  // Mở editor ở chế độ Sửa: gọi API lấy chi tiết câu hỏi từ server (Single Source of Truth),
+  // gom contextQuestions theo partNumber (1..7), lưu baseline để phân biệt PATCH/PUT và kiểm tra xem có nháp localStorage khác bản server không.
   const handleOpenEditModal = useCallback(async (test, targetClassroomId = classroomScope) => {
     const requestId = ++editLoadRequestRef.current;
     setBuilderMode('edit');
@@ -1447,7 +1457,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     setDeleteModalOpen(true);
   };
 
-  // TẦNG 1: Tự động lưu bản nháp vào LocalStorage theo từng đề riêng (debounce 2.5s sau khi ngừng chỉnh sửa)
+  // Tự động lưu bản nháp vào localStorage sau 2.5s ngừng nhập liệu (tránh ghi JSON lớn liên tục mỗi lần gõ phím)
   useEffect(() => {
     if (!builderOpen || !isDirtyRef.current || isLoadingTestDetail) return;
     if (!formTitle && (!formParts || formParts.length === 0)) return;
@@ -1542,10 +1552,11 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     closeBuilderImmediately();
   };
 
-  // Submit Exam Builder (Create / Edit)
-  // forcedStatus: 'DRAFT' | 'PUBLISHED' | null
-  // keepOpen: boolean - nếu true thì giữ nguyên trình soạn thảo để tiếp tục nhập liệu
-  // isSilent: boolean - nếu true thì không hiển thị Toast
+  // Lưu đề thi (Tạo mới hoặc Cập nhật):
+  // - Kiểm tra điều kiện đủ câu/đoạn văn nếu xuất bản (PUBLISHED); nếu thiếu và lưu chủ động thì mở modal gợi ý lưu Bản nháp.
+  // - Đánh số lại orderIndex và questionNumber liên tục theo từng Part trước khi gửi lên backend.
+  // - Ở chế độ sửa đề hệ thống: nếu câu hỏi (formParts) y hệt baseline lúc tải thì gọi PATCH metadata (nhẹ và sửa được cả đề đã có lượt thi),
+  //   ngược lại mới gọi PUT cập nhật toàn bộ câu hỏi/cụm.
   const handleSaveExam = useCallback(async (e, forcedStatus = null, keepOpen = false, isSilent = false) => {
     if (e && e.preventDefault) e.preventDefault();
 
@@ -1841,6 +1852,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
           if (!isSilent) setToast({ type: 'error', message: res.message || 'Không thể lưu đề thi.' });
         }
       } else {
+        // So sánh nội dung câu hỏi hiện tại với snapshot lúc mở đề để chọn API PATCH metadata nhẹ hay PUT toàn bộ đề
         const baseline = editPartsBaselineRef.current;
         const contentUnchanged = !classroomId && baseline.testId === selectedTest.id
           && baseline.serialized === JSON.stringify(formParts);
@@ -2097,6 +2109,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     });
   };
 
+  // Cập nhật trường của cụm contextQuestion; nếu admin tự dán URL ngoài thì xóa thông tin Cloudinary private cũ để tránh lệch metadata
   const handleUpdateContextField = (pIdx, cqIdx, field, value) => {
     markDirty();
     setFormParts((prev) => {
@@ -2132,7 +2145,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     });
   };
 
-  // Upload file từ máy tính lên Cloudinary qua Backend API (POST /api/admin/media/upload)
+  // Upload file âm thanh hoặc ảnh câu hỏi lên Cloudinary qua backend (truyền kèm formIsVip để backend chọn chế độ lưu public/authenticated)
   const handleFileUpload = async (e, pIdx, cqIdx, fieldType) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2167,6 +2180,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
     }
   };
 
+  // Upload ảnh bìa đề thi (JPEG/PNG ≤ 5 MB): tạo Blob URL xem trước tức thì rồi thu hồi ngay sau khi upload xong/lỗi
   const handleCoverImageUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -5670,7 +5684,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
       </div>
 
       {/* ========================================================================= */}
-      {/* FULLSCREEN TOEIC EXAM BUILDER WORKSPACE (CREATE & EDIT — NO BACKDROP)     */}
+      {/* TRÌNH SOẠN THẢO ĐỀ THI TOÀN MÀN HÌNH (TẠO MỚI & CHỈNH SỬA — KHÔNG BACKDROP) */}
       {/* ========================================================================= */}
       {builderOpen && (
         <div

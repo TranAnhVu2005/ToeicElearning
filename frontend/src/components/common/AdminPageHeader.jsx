@@ -1,13 +1,14 @@
+/**
+ * Phần đầu trang (hero header) dùng chung cho các màn hình quản trị (/admin/dashboard, /admin/tests,
+ * /admin/users, /admin/payments, /admin/teacher-applications).
+ * Nhận tiêu đề, mô tả, cụm nút hành động bên phải (actions) và mặc định nhúng luôn AdminNavTabs ở bên dưới.
+ */
 import React from 'react';
 import AdminNavTabs from './AdminNavTabs';
 import defaultAdminBanner from '../../assets/img/courses/thuvien.jpg';
 
-/**
- * Shared Editorial header banner for all Admin management screens.
- * Renders a restrained photo backdrop fading seamlessly into #F8FAFC,
- * paired with a clean serif heading, action controls, and AdminNavTabs.
- */
 const AdminPageHeader = ({
+  // Giữ prop eyebrowIcon để tương thích với các trang quản trị có truyền icon vào header
   eyebrowIcon: EyebrowIcon = null,
   title,
   description,
@@ -19,6 +20,7 @@ const AdminPageHeader = ({
     <header
       className="admin-editorial-hero border-b border-slate-300/90"
       style={{
+        // Phủ lớp gradient sáng mờ lên ảnh nền để chữ tiêu đề đen vẫn đọc rõ
         backgroundImage: `linear-gradient(180deg, rgba(255, 255, 255, 0.76) 0%, rgba(248, 250, 252, 0.84) 68%, rgba(241, 245, 249, 0.92) 100%), url("${bannerImage}")`,
       }}
     >
@@ -39,6 +41,7 @@ const AdminPageHeader = ({
           )}
         </div>
 
+        {/* Có thể ẩn thanh tab nếu màn hình con chỉ muốn dùng lại phần banner tiêu đề */}
         {showTabs && <AdminNavTabs className="border-b-0 pb-0 mb-0" />}
       </div>
     </header>

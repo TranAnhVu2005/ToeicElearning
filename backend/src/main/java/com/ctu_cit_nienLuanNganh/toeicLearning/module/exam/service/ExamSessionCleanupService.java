@@ -9,12 +9,18 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 
+/**
+ * Tác vụ nền dọn dẹp các phiên làm bài (ExamSession) đã quá hạn giữ nháp.
+ * Chạy định kỳ mỗi 5 phút (mặc định 300.000 ms) để chuyển trạng thái từ ACTIVE sang EXPIRED
+ * và xóa sạch dữ liệu nháp (answersJson, targetQuestionIds) nhằm giải phóng dung lượng bảng.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class ExamSessionCleanupService {
     private final ExamSessionRepository examSessionRepository;
 
+    /** Quét và đánh dấu EXPIRED các phiên ACTIVE có expiresAt nhỏ hơn thời điểm hiện tại. */
     @Scheduled(fixedDelayString = "${APP_EXAM_SESSION_CLEANUP_DELAY_MS:300000}")
     public void expireDrafts() {
         int expired = examSessionRepository.expireAndClearDrafts(

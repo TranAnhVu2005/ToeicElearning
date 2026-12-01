@@ -1,3 +1,14 @@
+/**
+ * Widget nổi Trợ lý AI Nuna hiển thị ở góc phải dưới trên toàn bộ ứng dụng (trừ trang làm bài thi /courses/:testId/take).
+ * Luồng hoạt động chính:
+ * - Đồng bộ ngữ cảnh: nhận kết quả bài thi từ TestResultPage qua CustomEvent ('toeic:sync-ai-exam-result',
+ *   'toeic:open-ai-assistant') hoặc lấy resultId từ URL /results/:resultId, kết hợp chọn câu (questionId, questionNumber, partNumber).
+ * - Nhập giọng nói Hybrid 1 nút Micro: ưu tiên Web Speech API (nhận diện nhanh tại trình duyệt, tự gửi sau 1.8s im lặng);
+ *   nếu trình duyệt không hỗ trợ hoặc gặp lỗi mạng thì tự chuyển ngầm sang ghi âm WAV (MediaRecorder -> 16kHz mono <= 4 MB)
+ *   và gửi lên POST /api/ai/voice-chat (yêu cầu đã đăng nhập).
+ * - Đọc phản hồi (TTS): ưu tiên gọi POST /api/ai/tts lấy audio/mpeg; nếu lỗi hoặc bị chặn phát thì lùi về
+ *   window.speechSynthesis, chia văn bản thành từng đoạn <= 220 ký tự để đọc nối tiếp nhau.
+ */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -40,10 +51,9 @@ import {
   splitTextIntoSpeechChunks,
 } from '../../utils/aiVoiceHelpers';
 
-/**
- * Lightweight, safe Markdown-to-JSX renderer for AI responses
- * Supports ### / #### headings, horizontal rules (---), bullet lists (- / + / *),
- * numbered lists, blockquotes (>), and **bold** / *italic* / `code`
+/*
+ * Bộ render Markdown gọn nhẹ sang JSX cho câu trả lời của Nuna (không dùng thư viện ngoài hay dangerouslySetInnerHTML).
+ * Hỗ trợ: tiêu đề #..####, đường kẻ ---, trích dẫn >, danh sách gạch đầu dòng/đánh số, **đậm**, *nghiêng* và `code`.
  */
 const renderInlineFormatting = (text) => {
   if (!text) return null;
@@ -124,7 +134,7 @@ const AiMarkdownMessage = ({ content }) => {
       return;
     }
 
-    // Horizontal rule (---, ***, ___)
+    // Đường phân cách ngang (---, ***, ___)
     if (/^([-*_])\1{2,}$/.test(line)) {
       flushList(index);
       elements.push(<hr key={index} className="my-3 border-t border-slate-200/90" />);
@@ -241,7 +251,7 @@ const AiAssistantWidget = () => {
   const [loading, setLoading] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState(null);
 
-  // Voice Input (Hybrid Plan C: Browser Web Speech API primary + Authenticated Gemini Audio fallback/toggle)
+  // Trạng thái nhập giọng nói (1 nút Micro duy nhất: 'browser' dùng Web Speech API, 'gemini' dùng MediaRecorder gửi WAV)
   const [voiceMode, setVoiceMode] = useState(() => {
     if (voiceCapabilities.hasWebSpeech) return 'browser';
     if (voiceCapabilities.hasMediaRecorder) return 'gemini';
@@ -253,7 +263,7 @@ const AiAssistantWidget = () => {
   const [audioLevel, setAudioLevel] = useState(0);
   const [voiceError, setVoiceError] = useState(null);
 
-  // Voice Output (Text-to-Speech via Web SpeechSynthesis)
+  // Trạng thái đọc phản hồi (TTS): ưu tiên audio từ backend /api/ai/tts, dự phòng bằng SpeechSynthesis trình duyệt
   const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [availableVoices, setAvailableVoices] = useState([]);
   const [autoSpeakOnVoice, setAutoSpeakOnVoice] = useState(() => {
@@ -278,7 +288,7 @@ const AiAssistantWidget = () => {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Refs for voice capture & TTS lifecycle safety
+  // Dùng ref để giữ đối tượng micro/audio và tránh stale closure trong các callback bất đồng bộ
   const recognitionRef = useRef(null);
   const bgRecognitionRef = useRef(null);
   const bgTranscriptRef = useRef('');
@@ -296,6 +306,7 @@ const AiAssistantWidget = () => {
   const recordIntervalRef = useRef(null);
   const recordingDurationRef = useRef(0);
   const voiceCancelledRef = useRef(false);
+  // Tăng mỗi khi dừng/đổi câu đọc để hủy các callback phát audio của phiên đọc cũ
   const speechSessionRef = useRef(0);
   const ttsAudioRef = useRef(null);
   const ttsObjectUrlRef = useRef(null);
@@ -303,10 +314,10 @@ const AiAssistantWidget = () => {
   const sendMessageRef = useRef(null);
   const sendVoiceAudioRef = useRef(null);
 
-  // Hide AI assistant while taking a live exam to preserve exam integrity
+  // Ẩn hoàn toàn widget khi học viên đang làm bài thi trực tiếp (/courses/:testId/take) để giữ nghiêm túc phòng thi
   const isLiveExamRoute = /^\/courses\/[^/]+\/take/i.test(location.pathname);
 
-  // Preload SpeechSynthesis voices when available
+  // Nạp sẵn danh sách giọng đọc của trình duyệt phục vụ fallback khi cần
   useEffect(() => {
     if (!voiceCapabilities.hasTts) return undefined;
     const synth = window.speechSynthesis;
@@ -317,7 +328,7 @@ const AiAssistantWidget = () => {
           setAvailableVoices(list);
         }
       } catch {
-        // Ignore browser voice enumeration errors
+        // Bỏ qua nếu trình duyệt chặn liệt kê giọng đọc
       }
     };
     loadVoices();
@@ -327,7 +338,7 @@ const AiAssistantWidget = () => {
     };
   }, [voiceCapabilities.hasTts]);
 
-  // Clear exam result context when navigating away from /results/:resultId
+  // Xóa ngữ cảnh kết quả bài thi cũ khi người dùng rời khỏi trang /results/:resultId
   useEffect(() => {
     if (!location.pathname.startsWith('/results/')) {
       setExamResult(null);
@@ -341,6 +352,7 @@ const AiAssistantWidget = () => {
     }, 60);
   }, []);
 
+  // Tạo câu trả lời dự phòng ngay tại frontend nếu mất mạng hoặc backend AI bận (tận dụng dữ liệu câu hỏi đã có)
   const buildClientFallbackReply = useCallback((promptText, activeResult, activeQuestion) => {
     const lower = String(promptText || '').toLowerCase();
 
@@ -515,6 +527,7 @@ const AiAssistantWidget = () => {
     };
   }, []);
 
+  // Dừng phát mọi âm thanh TTS (cả audio MP3 từ backend lẫn SpeechSynthesis của trình duyệt) và dọn blob URL
   const stopSpeaking = useCallback(() => {
     speechSessionRef.current += 1;
     if (ttsAudioRef.current) {
@@ -523,14 +536,14 @@ const AiAssistantWidget = () => {
         ttsAudioRef.current.removeAttribute('src');
         ttsAudioRef.current.load();
       } catch {
-        // Ignore HTMLAudioElement pause errors
+        // Bỏ qua lỗi khi dừng HTMLAudioElement
       }
     }
     if (ttsObjectUrlRef.current) {
       try {
         URL.revokeObjectURL(ttsObjectUrlRef.current);
       } catch {
-        // Ignore URL revoke errors
+        // Bỏ qua lỗi giải phóng ObjectURL
       }
       ttsObjectUrlRef.current = null;
     }
@@ -538,12 +551,14 @@ const AiAssistantWidget = () => {
       try {
         window.speechSynthesis.cancel();
       } catch {
-        // Ignore TTS cancel errors
+        // Bỏ qua lỗi hủy SpeechSynthesis
       }
     }
     setSpeakingMsgId(null);
   }, [voiceCapabilities.hasTts]);
 
+  // Đọc dự phòng bằng Web SpeechSynthesis: cắt text thành từng đoạn <= 220 ký tự và đọc nối tiếp
+  // (tránh lỗi trình duyệt Chrome tự ngắt giữa chừng nếu utterance quá dài)
   const speakWithBrowserFallback = useCallback(
     (sessionId, plainText, targetLocale) => {
       if (!voiceCapabilities.hasTts || speechSessionRef.current !== sessionId) {
@@ -572,15 +587,16 @@ const AiAssistantWidget = () => {
       try {
         synth.cancel();
       } catch {
-        // Ignore cancel error
+        // Bỏ qua lỗi cancel trước khi đọc mới
       }
 
+      // Chờ 75ms sau synth.cancel() để bộ đọc trình duyệt kịp reset hàng đợi rồi mới phát đoạn đầu
       setTimeout(() => {
         if (speechSessionRef.current !== sessionId) return;
         try {
           synth.resume?.();
         } catch {
-          // Ignore resume error
+          // Bỏ qua lỗi resume
         }
 
         const speakChunkAt = (index) => {
@@ -615,6 +631,7 @@ const AiAssistantWidget = () => {
     [availableVoices, voiceCapabilities.hasTts]
   );
 
+  // Đọc thành tiếng một tin nhắn: ưu tiên gọi POST /api/ai/tts lấy audio/mpeg, nếu lỗi hoặc bị chặn thì lùi về SpeechSynthesis
   const speakMessage = useCallback(
     async (msgId, rawText) => {
       if (speakingMsgId === msgId) {
@@ -660,7 +677,7 @@ const AiAssistantWidget = () => {
           return;
         }
       } catch {
-        // Fall back to browser SpeechSynthesis if backend TTS is unreachable or autoplay blocked
+        // Chuyển sang giọng đọc trình duyệt nếu backend TTS không phản hồi hoặc trình duyệt chặn autoplay
       }
 
       if (speechSessionRef.current === sessionId) {
@@ -674,6 +691,7 @@ const AiAssistantWidget = () => {
     speakMessageRef.current = speakMessage;
   }, [speakMessage]);
 
+  // Giải phóng toàn bộ tài nguyên phần cứng khi dừng/hủy ghi âm (timer, SpeechRecognition nền, AudioContext, track micro)
   const cleanupRecordingResources = useCallback(() => {
     if (silenceTimerRef.current) {
       clearTimeout(silenceTimerRef.current);
@@ -684,7 +702,7 @@ const AiAssistantWidget = () => {
         bgRecognitionRef.current.abort?.();
         bgRecognitionRef.current.stop?.();
       } catch {
-        // Ignore background recognition stop error
+        // Bỏ qua lỗi dừng nhận diện nền
       }
       bgRecognitionRef.current = null;
     }
@@ -700,7 +718,7 @@ const AiAssistantWidget = () => {
       try {
         audioContextRef.current.close();
       } catch {
-        // Ignore AudioContext close error
+        // Bỏ qua lỗi đóng AudioContext
       }
       audioContextRef.current = null;
     }
@@ -709,7 +727,7 @@ const AiAssistantWidget = () => {
         try {
           track.stop();
         } catch {
-          // Ignore track stop error
+          // Bỏ qua lỗi dừng track micro
         }
       });
       mediaStreamRef.current = null;
@@ -717,6 +735,7 @@ const AiAssistantWidget = () => {
     setAudioLevel(0);
   }, []);
 
+  // Hủy phiên thu giọng nói hiện tại và khôi phục lại nội dung người dùng đang gõ dở trước khi bấm Micro
   const cancelVoiceCapture = useCallback(() => {
     voiceCancelledRef.current = true;
     browserDidFinalizeRef.current = true;
@@ -729,7 +748,7 @@ const AiAssistantWidget = () => {
         recognitionRef.current.abort?.();
         recognitionRef.current.stop?.();
       } catch {
-        // Ignore SpeechRecognition abort error
+        // Bỏ qua lỗi hủy SpeechRecognition
       }
       recognitionRef.current = null;
     }
@@ -737,7 +756,7 @@ const AiAssistantWidget = () => {
       try {
         mediaRecorderRef.current.stop();
       } catch {
-        // Ignore MediaRecorder stop error
+        // Bỏ qua lỗi dừng MediaRecorder
       }
     }
     cleanupRecordingResources();
@@ -750,6 +769,7 @@ const AiAssistantWidget = () => {
     }
   }, [cleanupRecordingResources]);
 
+  // Xác định resultId và câu hỏi đang được nhắc tới (hỗ trợ bắt số câu trong câu nói như "câu tám" -> 8)
   const resolveActiveExamTarget = useCallback(
     (overrideContext = {}, textForQuestionMatch = '') => {
       const activeResult = overrideContext.result !== undefined ? overrideContext.result : examResult;
@@ -780,6 +800,7 @@ const AiAssistantWidget = () => {
     [examResult, focusedQuestion, location.pathname]
   );
 
+  // Gửi câu hỏi dạng văn bản lên POST /api/ai/chat kèm ngữ cảnh kết quả bài thi, câu hỏi và lịch sử hội thoại
   const sendMessage = useCallback(
     async (rawPrompt, overrideContext = {}) => {
       const promptText = String(rawPrompt || '').trim();
@@ -897,6 +918,8 @@ const AiAssistantWidget = () => {
     ]
   );
 
+  // Gửi file ghi âm WAV lên POST /api/ai/voice-chat (chỉ dành cho người dùng đã đăng nhập);
+  // nếu endpoint lỗi nhưng đã bắt được clientTranscript song song thì trả lời dự phòng tại trình duyệt
   const sendVoiceAudio = useCallback(
     async (audioBlob, fileName, durationSec, clientTranscript = '') => {
       if (!audioBlob || loading) return;
@@ -998,7 +1021,7 @@ const AiAssistantWidget = () => {
           speakMessageRef.current?.(aiMsgId, replyText);
         }
       } catch (err) {
-        // Client-side fallback if voice-chat endpoint fails but we captured clientTranscript
+        // Nếu endpoint voice-chat lỗi nhưng có clientTranscript thu song song thì vẫn cố trả lời dự phòng
         if (trimmedClientTranscript) {
           const localFallback = buildClientFallbackReply(
             trimmedClientTranscript,
@@ -1113,6 +1136,8 @@ const AiAssistantWidget = () => {
     [cleanupRecordingResources, voiceState]
   );
 
+  // Chế độ ghi âm gửi server (Gemini Audio): thu từ MediaRecorder, vẽ thanh âm lượng bằng AudioContext,
+  // chạy song song Web Speech nền (nếu có) để xem trước chữ, rồi chuyển sang WAV 16kHz mono trước khi upload
   const startGeminiVoiceRecording = useCallback(async () => {
     if (!isAuthenticated) {
       setVoiceError({
@@ -1149,7 +1174,7 @@ const AiAssistantWidget = () => {
       setRecordingSeconds(0);
       mediaRecorderRef.current = recorder;
 
-      // Run parallel background SpeechRecognition if supported for live preview & resilient fallback
+      // Chạy song song nhận diện giọng nói nền (nếu trình duyệt có) để vừa hiện chữ xem trước vừa làm dự phòng
       const SpeechRecCtor = getSpeechRecognitionConstructor();
       if (SpeechRecCtor) {
         try {
@@ -1170,16 +1195,16 @@ const AiAssistantWidget = () => {
             }
           };
           bgRec.onerror = () => {
-            // Ignore background speech recognition errors while MediaRecorder is active
+            // Bỏ qua lỗi nhận diện nền trong lúc MediaRecorder vẫn đang ghi âm bình thường
           };
           bgRec.start();
           bgRecognitionRef.current = bgRec;
         } catch {
-          // Ignore if background recognition cannot start simultaneously
+          // Bỏ qua nếu trình duyệt không cho chạy đồng thời cả hai API micro
         }
       }
 
-      // Live volume bar via Web Audio API
+      // Đọc biên độ âm thanh theo thời gian thực qua Web Audio API để hiển thị thanh mức âm lượng
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
@@ -1204,7 +1229,7 @@ const AiAssistantWidget = () => {
           levelRafRef.current = requestAnimationFrame(updateMeter);
         }
       } catch {
-        // Keep recording working even if AudioContext meter is blocked
+        // Vẫn cho phép ghi âm bình thường nếu AudioContext bị chặn
       }
 
       recorder.ondataavailable = (event) => {
@@ -1239,7 +1264,7 @@ const AiAssistantWidget = () => {
           return;
         }
 
-        // Convert to 16kHz mono PCM WAV for universal Vertex AI & Gemini compatibility
+        // Chuẩn hóa audio sang WAV 16kHz mono PCM để backend kiểm tra magic-byte và gửi Gemini ổn định
         const { blob: finalAudioBlob, fileExt: finalExt } = await convertAudioBlobToWav(
           rawBlob,
           mimeOption.fileExt
@@ -1306,6 +1331,8 @@ const AiAssistantWidget = () => {
     voiceLang,
   ]);
 
+  // Chế độ nhận diện ưu tiên bằng Web Speech API của trình duyệt;
+  // nếu trình duyệt không hỗ trợ hoặc gặp lỗi mạng (khi đã đăng nhập), tự chuyển ngầm sang chế độ ghi âm WAV
   const startBrowserRecognition = useCallback(() => {
     const SpeechRecCtor = getSpeechRecognitionConstructor();
     if (!SpeechRecCtor) {
@@ -1361,7 +1388,7 @@ const AiAssistantWidget = () => {
         combinedTranscriptRef.current = combined;
         setInputValue(combined);
 
-        // Reset 1.8s silence auto-submit timer whenever user speaks new words
+        // Mỗi lần người dùng nói thêm từ mới thì đặt lại đồng hồ im lặng 1.8 giây để tự gửi
         if (silenceTimerRef.current) {
           clearTimeout(silenceTimerRef.current);
         }
@@ -1371,7 +1398,7 @@ const AiAssistantWidget = () => {
               try {
                 recognitionRef.current.stop();
               } catch {
-                // Ignore stop error
+                // Bỏ qua lỗi dừng recognition
               }
             }
           }, 1800);
@@ -1409,7 +1436,7 @@ const AiAssistantWidget = () => {
           return;
         }
 
-        // Hybrid automatic fallback: immediately start Gemini recording if authenticated
+        // Chuyển ngầm sang ghi âm WAV gửi backend khi Web Speech gặp lỗi mạng/dịch vụ (nếu đã đăng nhập)
         if (voiceCapabilities.hasMediaRecorder && isAuthenticated) {
           browserDidFinalizeRef.current = true;
           setVoiceMode('gemini');
@@ -1471,12 +1498,14 @@ const AiAssistantWidget = () => {
     voiceLang,
   ]);
 
+  // Khởi tạo sẵn phần tử Audio ngay trong thao tác click/submit để tránh bị trình duyệt chặn autoplay khi AI trả lời
   const primeTtsAudioElement = useCallback(() => {
     if (!ttsAudioRef.current && typeof Audio !== 'undefined') {
       ttsAudioRef.current = new Audio();
     }
   }, []);
 
+  // Nút Micro duy nhất: đang thu/nghe thì dừng để gửi, đang rảnh thì chạy theo voiceMode hiện tại ('browser' hoặc 'gemini')
   const handleMicButtonClick = useCallback(() => {
     if (loading) return;
     primeTtsAudioElement();
@@ -1558,7 +1587,7 @@ const AiAssistantWidget = () => {
     });
   }, [stopSpeaking]);
 
-  // Stop voice & TTS if panel closes or user navigates into live exam route
+  // Dừng micro và tắt giọng đọc ngay khi người dùng đóng khung chat hoặc bước vào trang làm bài thi (/take)
   useEffect(() => {
     if (!isOpen || isLiveExamRoute) {
       cancelVoiceCapture();
@@ -1566,7 +1595,7 @@ const AiAssistantWidget = () => {
     }
   }, [cancelVoiceCapture, isLiveExamRoute, isOpen, stopSpeaking]);
 
-  // Ensure hardware mic stream & TTS stop on unmount
+  // Đảm bảo tắt luồng micro phần cứng và TTS khi component bị unmount
   useEffect(() => {
     return () => {
       cancelVoiceCapture();
@@ -1574,7 +1603,7 @@ const AiAssistantWidget = () => {
     };
   }, [cancelVoiceCapture, stopSpeaking]);
 
-  // Listen to custom events from TestResultPage or any other page
+  // Lắng nghe CustomEvent từ TestResultPage hoặc các trang khác để đồng bộ kết quả và mở widget kèm câu hỏi sẵn
   useEffect(() => {
     const handleSyncResult = (event) => {
       const incomingResult = event.detail?.result || null;
@@ -1617,7 +1646,7 @@ const AiAssistantWidget = () => {
     };
   }, [examResult, focusedQuestion, sendMessage]);
 
-  // Escape key cancels active recording first, otherwise closes panel
+  // Phím Escape: nếu đang thu âm/nghe thì hủy thu trước, nếu đang rảnh thì đóng cửa sổ chat
   useEffect(() => {
     if (!isOpen) return undefined;
     const handleKeyDown = (e) => {
@@ -1686,7 +1715,7 @@ const AiAssistantWidget = () => {
 
   return (
     <>
-      {/* Floating Trigger Button featuring Nuna the Puppy Mascot */}
+      {/* Nút tròn nổi mở Trợ lý Nuna ở góc phải dưới màn hình */}
       {!isOpen && (
         <div className="ai-assistant-launcher fixed right-5 bottom-5 z-40 flex flex-col items-end gap-2">
           <button
@@ -1710,7 +1739,7 @@ const AiAssistantWidget = () => {
         </div>
       )}
 
-      {/* Slide-over / Floating AI Assistant Panel */}
+      {/* Cửa sổ chat Trợ lý AI Nuna (hỗ trợ mở rộng / thu gọn) */}
       {isOpen && (
         <aside
           aria-label="Cửa sổ Trợ lý Nuna TOEIC Learning"
@@ -1724,7 +1753,7 @@ const AiAssistantWidget = () => {
             : 'inset-x-0 bottom-0 h-[86vh] sm:right-5 sm:bottom-5 sm:left-auto sm:h-[670px] sm:max-h-[calc(100vh-36px)] sm:w-[454px]'
             }`}
         >
-          {/* Panel Header */}
+          {/* Phần đầu khung chat: avatar Nuna đổi theo ngữ cảnh và các nút làm mới / mở rộng / đóng */}
           <header className="ai-assistant-header flex items-center justify-between gap-3 px-4 py-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <TobyAvatar
@@ -1774,7 +1803,7 @@ const AiAssistantWidget = () => {
             </div>
           </header>
 
-          {/* Sleek Exam Review Context Bar (Visible when viewing a completed exam on TestResultPage) */}
+          {/* Thanh ngữ cảnh xem lại bài thi (hiện khi mở từ /results/:resultId): chọn nhanh câu và các nút hỏi nhanh */}
           {examResult && (
             <div className="ai-assistant-context px-4 py-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1903,7 +1932,7 @@ const AiAssistantWidget = () => {
             </div>
           )}
 
-          {/* Conversation Messages List */}
+          {/* Danh sách tin nhắn hội thoại (kèm nút Đọc TTS, Chép và các gợi ý hỏi tiếp) */}
           <div className="ai-assistant-body flex-1 space-y-3.5 overflow-y-auto px-4 py-4">
             {messages.map((msg) => {
               const isUser = msg.role === 'user';
@@ -2038,7 +2067,7 @@ const AiAssistantWidget = () => {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Streamlined Floating Composer Footer */}
+          {/* Thanh nhập liệu dưới đáy: thẻ câu đang chọn, báo lỗi/trạng thái micro, 1 nút Micro + Gửi + cài đặt giọng */}
           <form
             onSubmit={handleComposerSubmit}
             className="ai-composer-footer px-4 pt-2 pb-2.5"

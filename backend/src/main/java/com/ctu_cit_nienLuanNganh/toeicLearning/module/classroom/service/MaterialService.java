@@ -31,6 +31,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * Service quản lý tài liệu PDF private trong lớp học (tải lên Cloudinary, xem trước trực tiếp, cấp link tải ký hạn và xóa tài liệu).
+ * Được gọi từ ClassRoomController và tái sử dụng record MaterialPreviewContent cho AssignmentService.
+ */
 @Service
 @RequiredArgsConstructor
 public class MaterialService {
@@ -51,6 +55,10 @@ public class MaterialService {
     @Value("${app.classroom.storage-quota-bytes:536870912}")
     private long classroomStorageQuotaBytes;
 
+    /**
+     * Liệt kê tài liệu hiển thị ở tab Tài liệu lớp học (chỉ lấy tài liệu active và assignmentAttachment=false,
+     * loại trừ các file PDF giáo viên tải riêng khi tạo bài tập).
+     */
     @Transactional
     public List<MaterialResponse> list(User currentUser, String classroomId) {
         requireClassAccess(currentUser, classroomId);
@@ -66,6 +74,13 @@ public class MaterialService {
         return upload(currentUser, classroomId, title, file, notifyStudents, false);
     }
 
+    /**
+     * Tải tài liệu PDF private lên Cloudinary theo luồng 2 pha với TransactionTemplate:
+     * 1) Giao dịch ngắn đầu tiên kiểm tra quyền chủ lớp và ước lượng quota 512 MiB/lớp (không khóa dòng khi đang upload mạng).
+     * 2) Gọi CloudinaryService đẩy tệp PDF private vào thư mục riêng của lớp.
+     * 3) Giao dịch thứ hai khóa dòng lớp bằng FOR UPDATE, kiểm tra lại quota thực tế tránh race condition rồi lưu Material và gửi thông báo.
+     * Nếu bước lưu DB lỗi sẽ tự động dọn tệp PDF vừa đẩy lên Cloudinary.
+     */
     public MaterialResponse upload(
             User currentUser,
             String classroomId,
@@ -77,7 +92,7 @@ public class MaterialService {
         if (safeTitle.isBlank() || safeTitle.length() > 120) throw new AppException(ErrorCode.VALIDATION_ERROR);
         long requestedBytes = file == null ? 0 : file.getSize();
 
-        // Pre-check ownership and quota without holding a DB row lock during Cloudinary network upload.
+        // Kiểm tra quyền và quota sơ bộ trước khi upload mạng để không giữ khóa FOR UPDATE trong lúc gọi Cloudinary.
         String verifiedClassroomId = transactionTemplate.execute(status -> {
             Classroom found = requireOwnedClassroom(currentUser, classroomId);
             long storedBytes = materialRepository.sumStoredBytesByClassroom(classroomId);
@@ -93,6 +108,7 @@ public class MaterialService {
 
         try {
             return transactionTemplate.execute(status -> {
+                // Khóa bi quan bản ghi lớp khi chốt quota và ghi metadata để tránh 2 request upload đồng thời vượt 512 MiB
                 Classroom classroom = classroomRepository.findByIdForUpdate(verifiedClassroomId)
                         .filter(found -> found.getTeacher().getId().equals(currentUser.getId()))
                         .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
@@ -143,6 +159,7 @@ public class MaterialService {
         return createDownloadLink(currentUser, classroomId, materialId, true);
     }
 
+    /** Tạo link tải private raw có chữ ký từ Cloudinary (hết hạn sau 5 phút) sau khi xác minh quyền truy cập lớp. */
     @Transactional
     public MaterialDownloadResponse createDownloadLink(
             User currentUser, String classroomId, String materialId, boolean attachment) {
@@ -157,6 +174,10 @@ public class MaterialService {
         return new MaterialDownloadResponse(download.url(), Instant.ofEpochSecond(download.expiresAt()));
     }
 
+    /**
+     * Tải byte PDF từ link ký private của Cloudinary để stream trực tiếp về trình duyệt xem trước (inline).
+     * Kiểm tra chặt giao thức HTTPS và host Cloudinary hợp lệ để tránh SSRF trước khi gửi HTTP request.
+     */
     @Transactional
     public MaterialPreviewContent loadPreviewContent(User currentUser, String classroomId, String materialId) {
         requireClassAccess(currentUser, classroomId);
@@ -199,6 +220,10 @@ public class MaterialService {
 
     public record MaterialPreviewContent(byte[] bytes, String fileName) { }
 
+    /**
+     * Xóa cứng tài liệu khỏi lớp và dọn tệp PDF trên Cloudinary để giải phóng dung lượng quota.
+     * Chặn xóa nếu tài liệu đang được gắn với bài tập còn mở (isActive=true); nếu chỉ gắn với bài tập đã tắt thì gỡ liên kết trước.
+     */
     @Transactional
     public void hide(User currentUser, String classroomId, String materialId) {
         requireOwnedClassroom(currentUser, classroomId);

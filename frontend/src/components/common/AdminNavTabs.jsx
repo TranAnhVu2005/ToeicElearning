@@ -1,3 +1,8 @@
+/**
+ * Thanh điều hướng dạng tab dùng chung ở đầu tất cả các trang quản trị (/admin/*).
+ * Component này được AdminPageHeader nhúng vào (hoặc gọi trực tiếp) để Admin chuyển nhanh
+ * giữa 5 màn hình: Tổng quan, Quản lý đề thi, Người dùng, Giao dịch và Hồ sơ giáo viên.
+ */
 import React from 'react';
 import { NavLink } from 'react-router-dom';
 import {
@@ -8,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 
+// Danh sách cố định các tab quản trị; NavLink tự dựa vào URL hiện tại để đánh dấu tab đang active
 const ADMIN_TABS = [
   {
     to: '/admin/dashboard',

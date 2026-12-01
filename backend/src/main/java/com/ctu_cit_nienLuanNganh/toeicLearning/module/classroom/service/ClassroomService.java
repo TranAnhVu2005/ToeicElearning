@@ -31,6 +31,11 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/**
+ * Service xử lý nghiệp vụ cốt lõi của lớp học: tạo/sửa lớp, tùy chỉnh giao diện, xoay mã lớp,
+ * xin tham gia/duyệt thành viên, mời học viên hàng loạt qua Gmail và đăng thông báo bảng tin.
+ * Được gọi từ ClassRoomController, phối hợp với NotificationService và ClassroomEmailService.
+ */
 @Service
 @RequiredArgsConstructor
 public class ClassroomService {
@@ -54,6 +59,7 @@ public class ClassroomService {
     private final ClassroomEmailService classroomEmailService;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /** Tạo lớp học mới, sinh mã tham gia 8 ký tự duy nhất và gắn giáo viên hiện tại làm chủ lớp. */
     @Transactional
     public ClassroomResponse createClassroom(User currentUser, CreateClassroomRequest request) {
         requireRole(currentUser, ROLE_TEACHER);
@@ -71,6 +77,7 @@ public class ClassroomService {
         return toClassroomResponse(saved, "OWNED", true);
     }
 
+    /** Giáo viên chủ lớp cập nhật tên và mô tả lớp học dưới khóa bi quan FOR UPDATE. */
     @Transactional
     public ClassroomResponse updateClassroom(User currentUser, String classroomId, CreateClassroomRequest request) {
         Classroom classroom = requireOwnedClassroomForUpdate(currentUser, classroomId);
@@ -85,6 +92,10 @@ public class ClassroomService {
         return toClassroomResponse(saved, "OWNED", true);
     }
 
+    /**
+     * Tùy chỉnh màu chủ đề (themeColor) và ảnh bìa (bannerUrl) cho lớp học.
+     * Chỉ chấp nhận màu trong allowlist 8 màu và URL ảnh thuộc preset, Cloudinary hoặc /api/media/local/.
+     */
     @Transactional
     public ClassroomResponse customizeAppearance(User currentUser, String classroomId, CustomizeClassroomRequest request) {
         Classroom classroom = requireOwnedClassroomForUpdate(currentUser, classroomId);
@@ -128,6 +139,7 @@ public class ClassroomService {
         throw new AppException(ErrorCode.VALIDATION_ERROR);
     }
 
+    /** Đổi mã tham gia lớp học mới dưới khóa FOR UPDATE; mã cũ lập tức hết hiệu lực, thành viên cũ giữ nguyên. */
     @Transactional
     public ClassroomResponse rotateJoinCode(User currentUser, String classroomId) {
         Classroom classroom = requireOwnedClassroomForUpdate(currentUser, classroomId);
@@ -136,6 +148,7 @@ public class ClassroomService {
         return toClassroomResponse(classroomRepository.save(classroom), "OWNED", true);
     }
 
+    /** Lấy danh sách lớp theo vai trò: TEACHER xem lớp mình tạo, USER xem các lớp đã tham gia (trừ REMOVED). */
     @Transactional
     public List<ClassroomResponse> getMyClassrooms(User currentUser) {
         String role = roleName(currentUser);
@@ -149,6 +162,10 @@ public class ClassroomService {
                 .map(member -> toClassroomResponse(member.getClassroom(), member.getStatus(), false)).toList();
     }
 
+    /**
+     * Học viên gửi yêu cầu tham gia lớp bằng mã lớp 8 ký tự.
+     * Khóa dòng lớp theo mã để tránh race condition; chặn chủ lớp tự tham gia và người từng bị BLOCKED/REMOVED.
+     */
     @Transactional
     public ClassroomResponse joinClassroom(User currentUser, JoinClassroomRequest request) {
         requireRole(currentUser, ROLE_USER);
@@ -185,6 +202,7 @@ public class ClassroomService {
         return toClassroomResponse(classroom, PENDING, false);
     }
 
+    /** Giáo viên xem danh sách thành viên trong lớp, có thể lọc theo trạng thái membership. */
     @Transactional
     public List<ClassMemberResponse> getMembers(User currentUser, String classroomId, String status) {
         Classroom classroom = requireOwnedClassroom(currentUser, classroomId);
@@ -202,6 +220,7 @@ public class ClassroomService {
         return members.stream().map(this::toMemberResponse).toList();
     }
 
+    /** Giáo viên duyệt (APPROVED), khóa (BLOCKED) hoặc gỡ (REMOVED) thành viên dưới khóa FOR UPDATE và báo cho học viên. */
     @Transactional
     public ClassMemberResponse changeMemberStatus(User currentUser, String classroomId, String memberId,
                                                    ChangeClassMemberStatusRequest request) {
@@ -275,6 +294,10 @@ public class ClassroomService {
         return normalized.isBlank() ? null : normalized;
     }
 
+    /**
+     * Đăng thông báo mới lên bảng tin lớp học: lưu thông báo in-app cho toàn bộ học viên APPROVED
+     * và gọi ClassroomEmailService gửi email HTML thông báo song song.
+     */
     @Transactional
     public int postAnnouncement(User currentUser, String classroomId, ClassroomAnnouncementRequest request) {
         Classroom classroom = requireOwnedClassroom(currentUser, classroomId);
@@ -307,6 +330,11 @@ public class ClassroomService {
         return approvedMembers.size();
     }
 
+    /**
+     * Mời học viên hàng loạt qua danh sách Gmail (tối đa 100 địa chỉ hợp lệ mỗi lần).
+     * Nếu Gmail đã có tài khoản ROLE_USER trên hệ thống và chưa vào lớp thì tự động duyệt thẳng APPROVED,
+     * tạo thông báo in-app và gửi email xác nhận; ngược lại gửi thư mời kèm mã lớp và link ?joinCode=.
+     */
     @Transactional
     public ClassroomInvitationResponse inviteStudentsByEmail(
             User currentUser,

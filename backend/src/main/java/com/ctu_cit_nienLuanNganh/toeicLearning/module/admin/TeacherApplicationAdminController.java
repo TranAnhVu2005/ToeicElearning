@@ -21,6 +21,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * Controller dành cho Admin duyệt hồ sơ đăng ký làm giáo viên (/api/admin/teacher-applications).
+ * Toàn bộ nghiệp vụ xử lý chuyển tiếp sang TeacherApplicationService (cấp ROLE_TEACHER khi duyệt
+ * hoặc lưu lý do từ chối nếu reject).
+ */
 @RestController
 @RequestMapping("/api/admin/teacher-applications")
 @RequiredArgsConstructor
@@ -28,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TeacherApplicationAdminController {
     private final TeacherApplicationService applicationService;
 
+    // Liệt kê hồ sơ đăng ký giáo viên theo trang, có thể lọc theo trạng thái (PENDING_REVIEW, APPROVED, ...)
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<TeacherApplicationResponse>>> list(
             @RequestParam(required = false) TeacherApplicationStatus status,
@@ -37,6 +43,7 @@ public class TeacherApplicationAdminController {
         return ResponseEntity.ok(ApiResponse.success(PageResponse.of(result)));
     }
 
+    // Duyệt hồ sơ -> chuyển trạng thái sang APPROVED và nâng role của user lên ROLE_TEACHER
     @PatchMapping("/{id}/approve")
     public ResponseEntity<ApiResponse<TeacherApplicationResponse>> approve(
             @PathVariable String id,
@@ -44,6 +51,7 @@ public class TeacherApplicationAdminController {
         return ResponseEntity.ok(ApiResponse.success(applicationService.review(id, admin, true, null)));
     }
 
+    // Từ chối hồ sơ kèm lý do bắt buộc trong request body
     @PatchMapping("/{id}/reject")
     public ResponseEntity<ApiResponse<TeacherApplicationResponse>> reject(
             @PathVariable String id,

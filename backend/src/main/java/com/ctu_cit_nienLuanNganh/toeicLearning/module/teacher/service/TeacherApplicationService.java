@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.teacher.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.TeacherApplicationStatus;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
@@ -31,6 +32,13 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
 
+/**
+ * Service quản lý toàn bộ vòng đời hồ sơ đăng ký giáo viên (TeacherApplication),
+ * nối giữa TeacherApplicationController (người dùng nộp đơn) và AdminController (Admin duyệt).
+ * Quy trình tách làm 2 bước:
+ * 1) Người dùng nộp đơn + thanh toán phí xét duyệt (mặc định 2.000đ) -> PayOS xác nhận mới chuyển sang PENDING_REVIEW.
+ * 2) Admin xem xét và bấm duyệt (APPROVED) thì mới chính thức nâng role lên ROLE_TEACHER.
+ */
 @Service
 @RequiredArgsConstructor
 public class TeacherApplicationService {
@@ -46,6 +54,14 @@ public class TeacherApplicationService {
     private final PayosPaymentService payosPaymentService;
     private final AuditEventService auditEventService;
 
+    /**
+     * Nộp hồ sơ giáo viên và tạo link thanh toán PayOS:
+     * - Khóa dòng User để đảm bảo chỉ tài khoản đang là ROLE_USER mới được nộp và không bị 2 request song song tạo trùng đơn.
+     * - Nếu đã có hồ sơ PENDING_REVIEW hoặc APPROVED thì chặn (TEACHER_APPLICATION_CONFLICT).
+     * - Nếu đang có hồ sơ PENDING_PAYMENT (ví dụ link QR cũ hết hạn 15 phút): đồng bộ PayOS trước phòng trường hợp
+     *   khách vừa trả tiền; nếu chưa trả thì tái sử dụng chính bản ghi PaymentTransaction cũ và cấp payosOrderCode mới
+     *   để tránh vi phạm ràng buộc unique (uk_payment_transaction_teacher_application) trong DB.
+     */
     @Transactional
     public CheckoutResponse apply(User user, TeacherApplicationRequest request, String remoteAddress) {
         User applicant = userRepository.findByIdWithRoleForUpdate(user.getId())
@@ -115,6 +131,7 @@ public class TeacherApplicationService {
         return checkoutResponse(application, payment, remoteAddress);
     }
 
+    /** Lấy hồ sơ đăng ký giáo viên mới nhất của user, kèm đồng bộ trạng thái PayOS nếu giao dịch vẫn đang PENDING. */
     @Transactional
     public Optional<TeacherApplicationResponse> getMine(User user) {
         return applicationRepository.findTopByUser_IdOrderByCreatedAtDesc(user.getId())
@@ -125,6 +142,7 @@ public class TeacherApplicationService {
                 });
     }
 
+    /** Liệt kê danh sách hồ sơ giáo viên cho Admin (hỗ trợ lọc theo status). */
     @Transactional
     public Page<TeacherApplicationResponse> list(TeacherApplicationStatus status, int page, int size) {
         if (page < 1 || size < 1 || size > 100) throw new AppException(ErrorCode.VALIDATION_ERROR);
@@ -135,6 +153,13 @@ public class TeacherApplicationService {
         return applications.map(this::toResponse);
     }
 
+    /**
+     * Admin xét duyệt hoặc từ chối hồ sơ giáo viên:
+     * - Khóa bi quan hồ sơ (findForUpdate) để tránh 2 Admin duyệt/từ chối cùng lúc.
+     * - Bắt buộc hồ sơ đang ở PENDING_REVIEW và giao dịch PayOS tương ứng đã SUCCESS.
+     * - Nếu approve = true: khóa dòng User, kiểm tra tài khoản không bị khóa rồi nâng quyền thành ROLE_TEACHER.
+     * - Nếu approve = false: bắt buộc nhập lý do từ chối; cuối cùng ghi audit log và gửi thông báo cho ứng viên.
+     */
     @Transactional
     public TeacherApplicationResponse review(String applicationId, User admin, boolean approve, String reason) {
         TeacherApplication application = applicationRepository.findForUpdate(applicationId)

@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.payment.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.TestStatus;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
@@ -16,6 +17,10 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+/**
+ * Service khởi tạo giao dịch mua đề thi VIP (PRODUCT_TYPE = "TEST_VIP").
+ * Được PaymentController gọi và phối hợp với PayosGatewayService để tạo link thanh toán PayOS.
+ */
 @Service
 @RequiredArgsConstructor
 public class VipPurchaseService {
@@ -28,6 +33,12 @@ public class VipPurchaseService {
     private final PayosGatewayService gatewayService;
     private final PayosPaymentService paymentService;
 
+    /**
+     * Tạo link thanh toán PayOS để mua một đề VIP:
+     * - Khóa bi quan dòng User và Test để kiểm tra tài khoản không bị khóa, đề đang PUBLISHED, là đề VIP và chưa sở hữu.
+     * - Nếu đã có giao dịch trước đó cho cùng (user, test): đồng bộ với PayOS xem đã trả chưa; nếu chưa thì tái sử dụng
+     *   chính bản ghi PaymentTransaction đó với payosOrderCode mới để tạo QR mới, tránh đẻ thừa bản ghi rác.
+     */
     @Transactional
     public CheckoutResponse checkout(User user, VipCheckoutRequest request, String remoteAddress) {
         User buyer = userRepository.findByIdWithRoleForUpdate(user.getId())

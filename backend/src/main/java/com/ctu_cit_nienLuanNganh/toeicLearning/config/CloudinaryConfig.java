@@ -38,12 +38,19 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Cấu hình bean {@link Cloudinary} dùng cho {@code CloudinaryService}.
+ * Điểm đặc biệt của lớp này là tự gắn {@link PoolingHttpClientConnectionManager} kèm cơ chế
+ * DNS fallback nhiều tầng (DNS hệ thống -> UDP DNS 8.8.8.8/1.1.1.1 -> DoH -> cache IPv4),
+ * giúp upload ảnh/audio/PDF ổn định ngay cả khi DNS nội bộ của nhà mạng bị lỗi hoặc chặn.
+ */
 @Configuration
 @Slf4j
 public class CloudinaryConfig {
 
     private static final String[] PUBLIC_DNS_SERVERS = {"8.8.8.8", "1.1.1.1", "8.8.4.4", "1.0.0.1"};
     private static final Pattern IPV4_PATTERN = Pattern.compile("\"data\"\\s*:\\s*\"((?:[0-9]{1,3}\\.){3}[0-9]{1,3})\"");
+    // Lưu cache các IPv4 đã phân giải thành công để dùng làm phương án cuối khi mạng chập chờn
     private static final Map<String, List<byte[]>> RESOLVED_IPV4_CACHE = new ConcurrentHashMap<>();
 
     @Value("${cloudinary.cloud-name}")
@@ -55,9 +62,14 @@ public class CloudinaryConfig {
     @Value("${cloudinary.api-secret}")
     private String secretKey;
 
+    /**
+     * Khởi tạo client Cloudinary với HTTPS mặc định, timeout 30 giây và HTTP connection pool
+     * sử dụng {@link #createFallbackDnsResolver()}.
+     */
     @Bean
     public Cloudinary cloudinary() {
         try {
+            // Tắt cache kết quả phân giải DNS thất bại (negative TTL = 0) để thử lại được ngay khi mạng phục hồi
             Security.setProperty("networkaddress.cache.negative.ttl", "0");
         } catch (Exception ignored) {
         }
@@ -86,6 +98,13 @@ public class CloudinaryConfig {
         ));
     }
 
+    /**
+     * Tạo bộ phân giải tên miền dự phòng theo 4 bước:
+     * 1) Thử DNS hệ thống và đẩy địa chỉ IPv4 lên đầu (tránh lỗi route IPv6 ở một số mạng local).
+     * 2) Nếu UnknownHostException, gửi truy vấn UDP port 53 tới danh sách PUBLIC_DNS_SERVERS.
+     * 3) Nếu UDP DNS cũng bị chặn, gọi DNS-over-HTTPS (DoH) qua IP trực tiếp 1.1.1.1 / 8.8.8.8.
+     * 4) Cuối cùng dùng lại IPv4 đã từng phân giải trong RESOLVED_IPV4_CACHE trước khi báo lỗi.
+     */
     private DnsResolver createFallbackDnsResolver() {
         return host -> {
             if (host == null || host.isBlank()) {
@@ -112,7 +131,7 @@ public class CloudinaryConfig {
                     return systemAddresses;
                 }
             } catch (UnknownHostException ignored) {
-                // Fall through to UDP / DoH public DNS resolvers
+                // Chuyển xuống các tầng DNS dự phòng bên dưới
             }
 
             for (String dnsServer : PUBLIC_DNS_SERVERS) {
@@ -138,6 +157,7 @@ public class CloudinaryConfig {
         };
     }
 
+    // Dựng mảng InetAddress gắn sẵn hostname để TLS SNI vẫn khớp chứng chỉ SSL của Cloudinary
     private InetAddress[] toInetAddresses(String host, List<byte[]> ipv4BytesList) throws UnknownHostException {
         InetAddress[] result = new InetAddress[ipv4BytesList.size()];
         for (int i = 0; i < ipv4BytesList.size(); i++) {
@@ -146,6 +166,7 @@ public class CloudinaryConfig {
         return result;
     }
 
+    // Tự đóng gói gói tin DNS query bản ghi A (IPv4) gửi qua UDP port 53 tới DNS công cộng
     private List<byte[]> queryUdpDnsARecords(String domain, String dnsServer) {
         List<byte[]> results = new ArrayList<>();
         try (DatagramSocket socket = new DatagramSocket()) {
@@ -163,7 +184,7 @@ public class CloudinaryConfig {
                 out.writeByte(labelBytes.length);
                 out.write(labelBytes);
             }
-            out.writeByte(0);       // End of QNAME
+            out.writeByte(0);       // Kết thúc QNAME
             out.writeShort(1);      // QTYPE = A
             out.writeShort(1);      // QCLASS = IN
 
@@ -179,7 +200,7 @@ public class CloudinaryConfig {
             int length = responsePacket.getLength();
             if (length < 12) return results;
             int flags = ((responseBuffer[2] & 0xFF) << 8) | (responseBuffer[3] & 0xFF);
-            if ((flags & 0x000F) != 0) return results; // RCODE != 0
+            if ((flags & 0x000F) != 0) return results; // RCODE != 0 (phản hồi lỗi)
             int qdCount = ((responseBuffer[4] & 0xFF) << 8) | (responseBuffer[5] & 0xFF);
             int anCount = ((responseBuffer[6] & 0xFF) << 8) | (responseBuffer[7] & 0xFF);
 
@@ -209,6 +230,7 @@ public class CloudinaryConfig {
         return results;
     }
 
+    // Bỏ qua phần tên miền (có xử lý nén pointer 0xC0) trong gói tin phản hồi DNS
     private int skipDnsName(byte[] buffer, int offset, int length) {
         int pos = offset;
         while (pos < length) {
@@ -224,6 +246,7 @@ public class CloudinaryConfig {
         return -1;
     }
 
+    // Gọi DNS-over-HTTPS tới 1.1.1.1 và 8.8.8.8 bằng IP trực tiếp nên không phụ thuộc DNS hệ thống
     private List<byte[]> queryDohARecords(String domain) {
         List<byte[]> results = new ArrayList<>();
         String[] dohUrls = {
@@ -260,6 +283,7 @@ public class CloudinaryConfig {
         return results;
     }
 
+    // Chuyển chuỗi IPv4 dạng a.b.c.d thành mảng 4 byte
     private byte[] parseIpv4Literal(String ip) {
         String[] parts = ip.split("\\.");
         if (parts.length != 4) return null;

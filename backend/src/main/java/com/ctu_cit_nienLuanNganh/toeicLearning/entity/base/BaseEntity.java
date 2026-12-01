@@ -12,12 +12,17 @@ import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.UuidGenerator;
 
+/**
+ * Lớp cha dùng chung cho các Entity có khóa chính UUID (không tạo bảng riêng trong MySQL nhờ @MappedSuperclass).
+ * Dùng cho các bảng không cần lưu created_at/updated_at như user_answer, payment_transaction, class_member, audit_event.
+ */
 @MappedSuperclass
 @NoArgsConstructor
 @Getter
 @Setter
 @SuperBuilder
 public abstract class BaseEntity {
+    // Khóa chính UUID 36 ký tự sinh tự động, gắn @JsonView(Public) để luôn xuất hiện ở mọi API có dùng JsonView
     @Id
     @GeneratedValue
     @UuidGenerator

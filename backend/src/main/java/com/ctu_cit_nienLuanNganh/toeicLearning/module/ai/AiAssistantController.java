@@ -24,6 +24,11 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
 
+/**
+ * Controller tiếp nhận các yêu cầu tới Trợ lý AI Nuna (/api/ai):
+ * hỏi đáp văn bản, hỏi đáp giọng nói và tổng hợp giọng đọc TTS.
+ * Các endpoint đều áp dụng rate limit qua LoginRateLimitService trước khi gọi AiAssistantService.
+ */
 @RestController
 @RequestMapping("/api/ai")
 @RequiredArgsConstructor
@@ -32,6 +37,10 @@ public class AiAssistantController {
     private final AiAssistantService aiAssistantService;
     private final LoginRateLimitService rateLimitService;
 
+    /**
+     * Hỏi đáp văn bản với Nuna; cho phép cả khách chưa đăng nhập (chỉ dùng ngữ cảnh chung)
+     * lẫn người dùng đã đăng nhập (có thể xem lại bài thi của chính mình).
+     */
     @PostMapping("/chat")
     public ResponseEntity<ApiResponse<AiChatResponseDTO>> chat(
             @AuthenticationPrincipal User currentUser,
@@ -47,6 +56,10 @@ public class AiAssistantController {
         return ResponseEntity.ok(ApiResponse.success("Phản hồi từ Trợ lý AI", response));
     }
 
+    /**
+     * Hỏi đáp bằng file ghi âm giọng nói (multipart/form-data).
+     * Bắt buộc tài khoản đã đăng nhập và không bị khóa để tránh lạm dụng gọi multimodal API.
+     */
     @PostMapping(value = "/voice-chat", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<AiChatResponseDTO>> voiceChat(
             @AuthenticationPrincipal User currentUser,
@@ -84,6 +97,9 @@ public class AiAssistantController {
         return ResponseEntity.ok(ApiResponse.success("Phản hồi giọng nói từ Trợ lý AI", response));
     }
 
+    /**
+     * Chuyển văn bản phản hồi của AI thành audio MP3 để frontend phát lại cho người học.
+     */
     @PostMapping(value = "/tts", produces = "audio/mpeg")
     public ResponseEntity<byte[]> synthesizeSpeech(
             @AuthenticationPrincipal User currentUser,

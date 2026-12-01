@@ -7,6 +7,10 @@ import lombok.Setter;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * Chi tiết một bài làm đã nộp dùng cho màn hình xem lại đáp án (TestResultPage) và giáo viên xem bài nộp lớp.
+ * Chứa đầy đủ đáp án đúng, giải thích, transcript và nhận xét giáo viên (chỉ trả sau khi bài đã submit).
+ */
 @Getter
 @Setter
 @Builder
@@ -25,12 +29,14 @@ public class TestResultDetailResponseDTO {
     private Integer totalCount;
     private Integer totalTime;
     private LocalDateTime createdAt;
-    private String teacherComment;
+    private String teacherComment; // Nhận xét của giáo viên nếu kết quả gắn với bài tập lớp
     private String assignmentId;
-    private String sourceResultId;
-    private Boolean lateSubmission;
+    private String sourceResultId; // ID bài thi gốc nếu lượt này làm lại các câu sai
+    private Boolean lateSubmission; // Cờ nộp trễ tính theo deadline snapshot của bài tập
 
     private List<QuestionReviewDTO> questions;
+
+    /** Thông tin chi tiết từng câu hỏi đã làm để đối chiếu đáp án và đọc giải thích. */
     @Getter
     @Setter
     @Builder
@@ -40,7 +46,7 @@ public class TestResultDetailResponseDTO {
         private Integer partNumber;
         private String partName;
 
-        // Ngữ cảnh (Context)
+        // Ngữ cảnh (audio/ảnh đã ký link tạm thời nếu là private media)
         private String contextQuestionId;
         private String audioUrl;
         private String imageUrl;
@@ -48,7 +54,7 @@ public class TestResultDetailResponseDTO {
         private String transcript;
         private String translation;
 
-        // Nội dung câu hỏi & 4 đáp án
+        // Nội dung câu hỏi & 4 lựa chọn
         private String questionContent;
         private String optionA;
         private String optionB;
@@ -56,9 +62,9 @@ public class TestResultDetailResponseDTO {
         private String optionD;
 
         // Kết quả đối chiếu
-        private Character correctAnswer; // Đáp án đúng hệ thống
-        private Character selectedAnswer;// Đáp án thí sinh đã chọn
-        private Boolean isCorrect;       // true/false
-        private String explanation;      // Lời giải thích
+        private Character correctAnswer;  // Đáp án đúng lưu trong DB
+        private Character selectedAnswer; // Đáp án thí sinh đã chọn (null nếu bỏ trống)
+        private Boolean isCorrect;
+        private String explanation;       // Lời giải thích chi tiết của câu hỏi
     }
 }

@@ -1,3 +1,8 @@
+/**
+ * Trang Đăng ký trở thành Giáo viên (route "/teacher/application"):
+ * tải trạng thái hồ sơ hiện tại của tài khoản (PENDING_PAYMENT, PENDING_REVIEW, APPROVED, REJECTED),
+ * gửi giới thiệu ngắn và điều hướng sang cổng thanh toán PayOS (hỗ trợ tạo lại QR nếu đơn cũ hết hạn).
+ */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowUpRight, BadgeCheck, ClipboardList, RefreshCw } from 'lucide-react';
 import { teacherApplicationService } from '../services/teacherApplicationService';
@@ -33,6 +38,7 @@ const TeacherApplicationPage = () => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  // Lấy thông tin hồ sơ giáo viên mới nhất của tài khoản đang đăng nhập
   const loadApplication = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -52,6 +58,7 @@ const TeacherApplicationPage = () => {
     loadApplication();
   }, [loadApplication]);
 
+  // Gửi hồ sơ lên backend để tạo đơn PayOS và chuyển trình duyệt sang trang thanh toán
   const startPayment = async (event) => {
     event.preventDefault();
     setSubmitting(true);
@@ -68,6 +75,7 @@ const TeacherApplicationPage = () => {
     }
   };
 
+  // Cho phép gửi lại khi chưa có hồ sơ, bị từ chối, hoặc đang chờ thanh toán (kể cả link cũ hết hạn)
   const canApply = !application || application.status === 'REJECTED' || application.status === 'PENDING_PAYMENT';
 
   return (

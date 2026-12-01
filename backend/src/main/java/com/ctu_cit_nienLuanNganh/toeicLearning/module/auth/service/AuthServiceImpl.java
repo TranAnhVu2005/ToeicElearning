@@ -20,8 +20,13 @@ import org.springframework.stereotype.Service;
 
 import java.util.Optional;
 
+/**
+ * Service xử lý nghiệp vụ đăng ký và đăng nhập (AuthController -> AuthServiceImpl).
+ * Phối hợp UserRepository, PasswordEncoder, GoogleIdTokenVerifier, JwtService và NotificationService
+ * để tạo/xác thực tài khoản, gửi thông báo chào mừng và phát hành JWT.
+ */
 @Service
-@RequiredArgsConstructor //Anotation tạo ra hàm xây dựng chứa tất cả các trường dữ liệu có từ khóa final
+@RequiredArgsConstructor
 public class AuthServiceImpl implements AuthService{
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -31,6 +36,8 @@ public class AuthServiceImpl implements AuthService{
     private final GoogleIdTokenVerifier googleIdTokenVerifier;
     private final NotificationService notificationService;
 
+    // Tạo tài khoản LOCAL mới: chuẩn hóa email/tên/SĐT -> kiểm tra trùng -> mã hóa BCrypt & gán ROLE_USER
+    // -> lưu DB -> gửi thông báo WELCOME dẫn về /courses -> trả kèm JWT để vào thẳng phiên đăng nhập
     @Override
     @Transactional
     public AuthResponseDTO register(RegisterRequest request) {
@@ -48,7 +55,6 @@ public class AuthServiceImpl implements AuthService{
             throw new AppException(ErrorCode.PHONE_ALREADY_EXISTS);
         }
 
-        // Dùng biểu thức lamda ở orElseThrow, nếu không có dữ liệu trong db thì mới tạo hàm này
         Role defaultRole = roleRepository.findByRoleName(RoleType.ROLE_USER.name())
                 .orElseThrow(() -> new AppException(ErrorCode.ROLE_NOT_FOUND));
 
@@ -75,6 +81,8 @@ public class AuthServiceImpl implements AuthService{
         return authMapper.toDTO(savedUser, jwtService.generateToken(savedUser));
     }
 
+    // Đăng nhập LOCAL: tìm theo email (nếu có '@') hoặc SĐT -> kiểm tra isLocked (trả 403 / code 2009)
+    // -> đối chiếu mật khẩu BCrypt -> trả JWT. Trả lỗi chung INVALID_CREDENTIALS để tránh lộ tài khoản tồn tại hay chưa
     @Override
     public AuthResponseDTO login(LoginRequest request) {
         String identifier = request.getEmailOrPhone() == null ? "" : request.getEmailOrPhone().trim();
@@ -102,6 +110,11 @@ public class AuthServiceImpl implements AuthService{
         return authMapper.toDTO(user, jwtService.generateToken(user));
     }
 
+    // Đăng nhập Google OIDC:
+    // 1. Xác minh chữ ký RS256 & claims của idToken qua GoogleIdTokenVerifier
+    // 2. Tìm user ưu tiên theo googleSub, fallback theo email để liên kết tài khoản sẵn có
+    // 3. Nếu user đã tồn tại: chặn nếu bị khóa (403/2009) hoặc lệch googleSub; chỉ bổ sung tên/avatar nếu đang trống
+    // 4. Nếu user mới: tạo tài khoản authProvider=GOOGLE và gửi thông báo WELCOME, sau đó cấp JWT nội bộ
     @Override
     @Transactional
     public AuthResponseDTO loginWithGoogle(String idToken) {

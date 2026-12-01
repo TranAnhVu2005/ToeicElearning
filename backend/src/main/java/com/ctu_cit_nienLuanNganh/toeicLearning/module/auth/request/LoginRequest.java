@@ -5,6 +5,9 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * Request body cho API POST /api/auth/login, hỗ trợ đăng nhập bằng email hoặc số điện thoại.
+ */
 @Getter
 @Setter
 public class LoginRequest{

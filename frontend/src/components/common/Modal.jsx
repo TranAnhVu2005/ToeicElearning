@@ -1,6 +1,12 @@
+/**
+ * Hộp thoại (Dialog/Modal) dùng chung trong toàn app (xác nhận nộp bài, tạo lớp, xem trước PDF, duyệt hồ sơ...).
+ * Hỗ trợ đóng bằng phím Escape, bấm ra ngoài vùng backdrop, khóa cuộn trang nền khi đang mở
+ * và gắn đủ thuộc tính accessibility (role="dialog", aria-modal, aria-labelledby).
+ */
 import React, { useEffect, useId } from 'react';
 import { X } from 'lucide-react';
 
+// Quy đổi class max-w-* của Tailwind sang giá trị px để các page truyền maxWidth kiểu nào cũng nhận đúng
 const TAILWIND_MAX_WIDTH_MAP = {
   'max-w-sm': '384px',
   'max-w-md': '480px',
@@ -13,7 +19,9 @@ const TAILWIND_MAX_WIDTH_MAP = {
 };
 
 const Modal = ({ isOpen, onClose, title, children, footer, maxWidth = '500px', className = '' }) => {
+  // Tạo id duy nhất cho tiêu đề để tránh trùng lặp khi có nhiều modal trên DOM
   const titleId = useId();
+  // Khi mở modal: khóa cuộn của body và lắng nghe phím Escape để đóng nhanh; cleanup trả lại trạng thái ban đầu
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape' && isOpen) {
@@ -38,6 +46,7 @@ const Modal = ({ isOpen, onClose, title, children, footer, maxWidth = '500px', c
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
+      {/* Chặn sự kiện click nổi bọt lên backdrop để bấm bên trong hộp thoại không bị đóng nhầm */}
       <div
         className={`modal-container ${className}`.trim()}
         role="dialog"
@@ -63,6 +72,7 @@ const Modal = ({ isOpen, onClose, title, children, footer, maxWidth = '500px', c
             <X size={18} strokeWidth={2} />
           </button>
         </div>
+        {/* Cho phép phần nội dung bên trong tự cuộn dọc nếu vượt quá 90vh */}
         <div className="modal-body" style={{ overflowY: 'auto', flex: 1 }}>{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>

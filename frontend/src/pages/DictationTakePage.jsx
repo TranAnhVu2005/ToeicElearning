@@ -1,3 +1,11 @@
+/**
+ * Trang Luyện nghe chép chính tả TOEIC (route "/courses/:testId/dictation", hỗ trợ ?part=all|1..4&speed=):
+ * - Tải riêng dữ liệu Listening Part 1–4 kèm transcript/translation qua examService.getDictationData(testId)
+ *   (server kiểm tra quyền VIP/lớp và không trả đáp án trắc nghiệm).
+ * - Đối chiếu từng từ bằng thuật toán Suffix LCS (computeWordDiff) và chia theo từng vế câu (., , ; : ? !):
+ *   chỉ hiển thị gợi ý đến vế đang làm, che phần sau bằng "*****"; khung kết quả tự ẩn khi gõ tiếp và hiện lại khi Enter / Ctrl+Enter.
+ * - Lưu nháp tiến độ từng câu vào localStorage và hỗ trợ bộ phím tắt điều khiển audio/chuyển câu.
+ */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, Link, useSearchParams } from 'react-router-dom';
 import {
@@ -45,13 +53,13 @@ const parseAllowedAudioSpeed = (rawSpeed) => {
   return AUDIO_SPEED_OPTIONS.some((item) => item.value === parsed) ? parsed : 1;
 };
 
-// Check if token is a TOEIC option marker or speaker label like (A), (B), W-Am:, #7
+// Nhận diện ký hiệu đánh dấu trong transcript TOEIC như (A), W-Am:, #7 để không bắt người học gõ lại vẫn tính đúng khi từ cạnh khớp
 const isMetadataToken = (word) => {
   if (!word) return false;
   return /^\([A-D]\)$/i.test(word) || /^[MW]-[A-Za-z]+:$/i.test(word) || /^#\d+:?$/.test(word);
 };
 
-// Normalize word for comparison: preserve (A)-(D) markers Distinctly, strip punctuation, lowercase
+// Chuẩn hóa từ trước khi so khớp (bỏ dấu câu, chuyển chữ thường; riêng (A)-(D) giữ nguyên để phân biệt đáp án)
 const normalizeWord = (w) => {
   if (!w) return '';
   const trimmed = w.trim();
@@ -61,7 +69,7 @@ const normalizeWord = (w) => {
   return trimmed.replace(/[.,/#!$%^&*;:{}=\-_`~()?"'’“”]/g, '').trim().toLowerCase();
 };
 
-// Detect if a word ends a clause or sentence (., ,, ;, :, ?, !)
+// Xác định điểm ngắt vế câu theo dấu câu (tránh ngắt nhầm tại các từ viết tắt phổ biến như Mr., Mrs., a.m.)
 const isClauseBoundaryWord = (word) => {
   if (!word || isMetadataToken(word)) return false;
   const stripped = word.replace(/["'’”)]+$/g, '');
@@ -71,7 +79,8 @@ const isClauseBoundaryWord = (word) => {
   return /[.,;:?!]$/.test(stripped);
 };
 
-// Word-level diff comparison between typed text and target transcript (greedy earliest-match LCS)
+// So khớp từng từ giữa câu người học gõ và transcript mẫu bằng quy hoạch động Suffix LCS
+// (duyệt ngược để khi truy vết xuôi ưu tiên khớp các vế đầu câu trước)
 const computeWordDiff = (typedText, targetText) => {
   if (!targetText) {
     return {
@@ -231,7 +240,7 @@ const computeWordDiff = (typedText, targetText) => {
   };
 };
 
-// Build clause-by-clause progressive reveal state (splits on ., ,, ;, :, ?, !)
+// Chia transcript thành từng vế theo dấu câu để thực hiện cơ chế ẩn/hiện từng vế (che phần sau bằng *****)
 const buildProgressiveClauseData = (typedText, targetText, extraRevealedClauses = 0) => {
   const diffResult = computeWordDiff(typedText, targetText);
   const { targetStatuses } = diffResult;
@@ -416,7 +425,7 @@ const DictationTakePage = () => {
     };
   }, [openSpeedMenu]);
 
-  // 1. Fetch Test Detail & Filter Listening Segments (Part 1, 2, 3, 4)
+  // Tải dữ liệu Listening từ GET /api/exam/{testId}/dictation, lọc Part 1–4 và khôi phục lịch sử gõ từ localStorage
   useEffect(() => {
     const fetchTestData = async () => {
       setLoading(true);
@@ -504,7 +513,7 @@ const DictationTakePage = () => {
   const currentSegment = activeSegments[currentIndex] || null;
   const currentSegmentId = currentSegment?.segmentId;
 
-  // Sync current input when switching segment index
+  // Khi chuyển sang câu nghe khác: nạp lại dữ liệu đã lưu của câu đó và đặt lại trạng thái audio/panel kết quả
   useEffect(() => {
     if (currentSegmentId) {
       const rec = userRecords[currentSegmentId];
@@ -638,13 +647,11 @@ const DictationTakePage = () => {
     return buildProgressiveClauseData(currentInput, currentSegment.transcript || '', extraRevealedClauses);
   }, [currentSegment, currentInput, extraRevealedClauses]);
 
-  // Check Answer Handler (reveals up to the current clause's ., , boundary and masks the rest with *****)
+  // Kiểm tra kết quả hiện tại: nếu bấm kiểm tra lại trên cùng nội dung khi vẫn còn vế bị che thì mở thêm 1 vế tiếp theo
   const handleCheckAnswer = useCallback(() => {
     if (!currentSegment) return;
     const target = currentSegment.transcript || '';
 
-    // If user clicks Check again on the exact same input while hidden clauses remain,
-    // advance the reveal boundary by one more clause so they can see the next clause if stuck.
     let nextExtraRevealed = extraRevealedClauses;
     const currentCalc = buildProgressiveClauseData(currentInput, target, extraRevealedClauses);
     if (
@@ -676,7 +683,7 @@ const DictationTakePage = () => {
     saveRecordsToStorage(updated);
   }, [currentSegment, currentInput, extraRevealedClauses, lastCheckedInput, userRecords, saveRecordsToStorage]);
 
-  // Skip Current Clause Handler (fills up to the end of the current/next ., , clause)
+  // Bỏ qua vế đang nghe: tự điền sẵn nội dung chuẩn từ đầu câu đến hết vế hiện tại (hoặc vế kế tiếp nếu vế hiện tại đã đúng)
   const handleSkipClause = useCallback(() => {
     if (!currentSegment || !progressiveData) return;
     const nextText = `${progressiveData.skipTargetText} `;
@@ -738,7 +745,7 @@ const DictationTakePage = () => {
     }
   }, [currentIndex]);
 
-  // Keyboard Shortcuts Listener
+  // Lắng nghe bộ phím tắt toàn trang: Space (phát/dừng), Alt+←/→ (tua 3s), Ctrl+Enter (kiểm tra), Alt+N/P (chuyển câu)
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (showShortcutsModal) return;

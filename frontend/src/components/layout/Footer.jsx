@@ -1,3 +1,8 @@
+/**
+ * Chân trang (Footer) dùng chung trong layout chính của ứng dụng.
+ * Chia 3 cột: giới thiệu nền tảng cùng Nuna, danh sách liên kết nhanh tới các phân hệ chính,
+ * gợi ý bắt đầu luyện thi và dòng bản quyền ở cuối trang.
+ */
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
@@ -9,7 +14,7 @@ const Footer = () => {
     <footer className="site-footer">
       <div className="container">
         <div className="footer-grid">
-          {/* Col 1: Brand & About */}
+          {/* Cột 1: Logo thương hiệu và giới thiệu ngắn về Nuna */}
           <div className="footer-col">
             <div className="footer-brand">
               <div className="footer-logo-mark">
@@ -34,7 +39,7 @@ const Footer = () => {
             </div>
           </div>
 
-          {/* Col 2: Quick Links */}
+          {/* Cột 2: Liên kết điều hướng nhanh tới các trang chính */}
           <div className="footer-col">
             <h4 className="footer-heading">Liên kết nhanh</h4>
             <ul className="footer-links">
@@ -47,7 +52,7 @@ const Footer = () => {
             </ul>
           </div>
 
-          {/* Col 3: Learning paths and Nuna encouragement */}
+          {/* Cột 3: Gợi ý lộ trình bắt đầu học và hình ảnh Nuna cổ vũ */}
           <div className="footer-col">
             <h4 className="footer-heading">Bắt đầu học cùng Nuna</h4>
             <div className="mb-3 flex items-center gap-3 border border-blue-100 bg-[#EFF6FF]/60 p-2.5">
@@ -68,7 +73,7 @@ const Footer = () => {
           </div>
         </div>
 
-        {/* Bottom copyright */}
+        {/* Dòng bản quyền và linh vật Nuna ở chân trang */}
         <div className="footer-bottom flex flex-col items-center justify-between gap-2 sm:flex-row">
           <p>
             © {new Date().getFullYear()} TOEIC Learning - Trần Anh Vũ - Zalo: 0359906510

@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.payment;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.dto.ApiResponse;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.dto.PageResponse;
 import com.ctu_cit_nienLuanNganh.toeicLearning.entity.User;
@@ -27,6 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
+/**
+ * Controller tiếp nhận các endpoint thanh toán qua cổng PayOS (/api/payments):
+ * tạo link mua đề VIP, nhận webhook từ PayOS, điều hướng returnUrl và tra cứu giao dịch của người dùng.
+ */
 @RestController
 @RequestMapping("/api/payments")
 @RequiredArgsConstructor
@@ -35,6 +40,7 @@ public class PaymentController {
     private final VipPurchaseService vipPurchaseService;
     private final LoginRateLimitService rateLimitService;
 
+    /** Khởi tạo giao dịch và trả về link/QR PayOS để người dùng mua đề VIP. */
     @PostMapping("/vip/checkout")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<CheckoutResponse>> checkoutVip(
@@ -46,16 +52,24 @@ public class PaymentController {
                 currentUser, request, servletRequest.getRemoteAddr())));
     }
 
+    /**
+     * Endpoint public nhận webhook báo kết quả thanh toán từ PayOS (hỗ trợ cả 2 đường dẫn alias).
+     * Đặt ngưỡng rate limit theo IP cao (1000) để không vô tình chặn các lần PayOS tự gửi lại webhook.
+     */
     @PostMapping({"/payos/webhook", "/webhook"})
     public ResponseEntity<PayosPaymentService.WebhookResult> payosWebhook(
             @RequestBody(required = false) Map<String, Object> payload,
             jakarta.servlet.http.HttpServletRequest servletRequest) {
-        // Keep a deliberately high IP-only ceiling so ordinary provider retries are not dropped.
+        // Giữ ngưỡng rate limit theo IP đủ cao để không rớt các lần PayOS retry webhook.
         limit("payos-webhook", servletRequest, null, 1000, 0);
         PayosPaymentService.WebhookResult result = paymentService.processWebhook(payload);
         return ResponseEntity.ok(result);
     }
 
+    /**
+     * Nhận redirect từ PayOS khi người dùng thanh toán xong hoặc bấm hủy trên cổng PayOS,
+     * sau đó 302 Redirect về trang kết quả của frontend (không cấp quyền ở bước redirect này).
+     */
     @GetMapping("/payos/return")
     public ResponseEntity<Void> returnFromGateway(@RequestParam MultiValueMap<String, String> query) {
         return ResponseEntity.status(HttpStatus.FOUND)
@@ -63,6 +77,7 @@ public class PaymentController {
                 .build();
     }
 
+    /** Tra cứu chi tiết một giao dịch của chính người dùng (kèm đồng bộ chủ động với PayOS nếu đang chờ). */
     @GetMapping("/me/{transactionReference}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PaymentStatusResponse>> myPayment(
@@ -71,6 +86,7 @@ public class PaymentController {
         return ResponseEntity.ok(ApiResponse.success(paymentService.getMyPayment(currentUser, transactionReference)));
     }
 
+    /** Lấy danh sách lịch sử giao dịch PayOS phân trang của người dùng hiện tại. */
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PageResponse<PaymentStatusResponse>>> myPayments(

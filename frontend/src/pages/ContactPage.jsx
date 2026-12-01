@@ -1,3 +1,8 @@
+/**
+ * Trang Liên hệ & Hỗ trợ (route "/contact"):
+ * trang tĩnh hiển thị kênh liên lạc trực tiếp (SĐT/Zalo, Email), hướng dẫn báo lỗi
+ * và slideshow ảnh khuôn viên Đại học Cần Thơ ở phần nền.
+ */
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -82,6 +87,7 @@ const ContactPage = () => {
   const [isPaused, setIsPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
+  // Tôn trọng tùy chọn "giảm chuyển động" của hệ điều hành để tắt tự động chuyển slide
   useEffect(() => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     const syncPreference = () => setPrefersReducedMotion(motionQuery.matches);
@@ -90,6 +96,7 @@ const ContactPage = () => {
     return () => motionQuery.removeEventListener?.('change', syncPreference);
   }, []);
 
+  // Tự động đổi ảnh nền mỗi 5.5 giây; bỏ qua khi người dùng tạm dừng hoặc tab trình duyệt đang ẩn
   useEffect(() => {
     if (isPaused || prefersReducedMotion) return undefined;
     const timer = window.setInterval(() => {

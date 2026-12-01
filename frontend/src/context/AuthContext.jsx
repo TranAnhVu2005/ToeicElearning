@@ -1,3 +1,7 @@
+/*
+ * Context quản lý trạng thái đăng nhập (user, JWT token, loading) và phân quyền UI cho toàn ứng dụng.
+ * Được bọc ở App.jsx; các component/route sử dụng thông qua hook useAuth().
+ */
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/authService';
 import { userService } from '../services/userService';
@@ -6,6 +10,8 @@ import { shouldClearSession } from '../api/apiClient';
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
+  // Khôi phục user từ localStorage ngay khi khởi tạo để giao diện không bị chớp khi reload;
+  // bọc try/catch để tránh crash app nếu chuỗi JSON trong storage bị lỗi.
   const [user, setUser] = useState(() => {
     try {
       const savedUser = localStorage.getItem('currentUser');
@@ -18,7 +24,8 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => localStorage.getItem('accessToken') || null);
   const [loading, setLoading] = useState(true);
 
-  // Synchronize profile on initial load if token exists
+  // Khi có token (reload trang hoặc vừa đăng nhập), gọi GET /api/user/me để đồng bộ lại thông tin mới nhất
+  // (ví dụ: vừa được duyệt lên ROLE_TEACHER hoặc vừa bị Admin khóa tài khoản).
   useEffect(() => {
     const initAuth = async () => {
       if (token) {
@@ -32,7 +39,7 @@ export const AuthProvider = ({ children }) => {
           console.warn('Could not synchronize current user profile.', {
             status: err.response?.status ?? null,
           });
-          // Keep the session for ordinary 403 role/resource denials.
+          // Chỉ xóa phiên khi gặp 401 hoặc lỗi khóa tài khoản 2009; giữ nguyên nếu chỉ là 403 thiếu quyền tài nguyên
           if (shouldClearSession(err)) {
             localStorage.removeItem('accessToken');
             localStorage.removeItem('currentUser');
@@ -46,6 +53,7 @@ export const AuthProvider = ({ children }) => {
     initAuth();
   }, [token]);
 
+  // Đăng nhập bằng email/SĐT + mật khẩu, tách accessToken và userData lưu vào localStorage
   const login = async (credentials) => {
     const res = await authService.login(credentials);
     if (res.code === 1000 && res.data) {
@@ -60,6 +68,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Đăng ký tài khoản mới và tự động đăng nhập luôn bằng accessToken server trả về
   const register = async (userData) => {
     const res = await authService.register(userData);
     if (res.code === 1000 && res.data) {
@@ -74,6 +83,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Đăng nhập bằng Google OAuth (gửi idToken từ Google lên backend xác thực và cấp JWT của hệ thống)
   const loginWithGoogle = async (idToken) => {
     const res = await authService.loginWithGoogle(idToken);
     if (res.code === 1000 && res.data) {
@@ -95,6 +105,7 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  // Cập nhật cục bộ thông tin user (tên, avatar...) sau khi sửa hồ sơ thành công mà không cần reload
   const updateUser = useCallback((updatedData) => {
     setUser((prev) => {
       const newUserData = { ...prev, ...updatedData };
@@ -103,6 +114,8 @@ export const AuthProvider = ({ children }) => {
     });
   }, []);
 
+  // Kiểm tra linh hoạt theo nhiều dạng cấu trúc DTO role (chuỗi role, roleName hoặc object role.roleName)
+  // Lưu ý: các cờ này chỉ phục vụ hiển thị/điều hướng UI, backend vẫn kiểm tra RBAC thực tế trên từng API.
   const isAdmin =
     user?.role === 'ROLE_ADMIN' ||
     user?.roleName === 'ROLE_ADMIN' ||

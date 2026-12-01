@@ -4,6 +4,9 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.module.auth.dto.AuthResponseDTO;
 import com.ctu_cit_nienLuanNganh.toeicLearning.entity.User;
 import org.springframework.stereotype.Component;
 
+/**
+ * Mapper ghép thông tin User entity và chuỗi JWT vừa phát hành thành AuthResponseDTO.
+ */
 @Component
 public class AuthMapper {
     public AuthResponseDTO toDTO(User u, String token){

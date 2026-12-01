@@ -1,3 +1,10 @@
+/**
+ * Trang Chi tiết đề thi (route "/courses/:testId", hỗ trợ ?practicePart=):
+ * 1. Kiểm tra quyền truy cập đề VIP / lớp học qua examService.getTestAccess(testId) trước khi tải nội dung.
+ * 2. Cung cấp 4 tab hoạt động: Luyện tập từng phần (chọn Part + giới hạn 1–300 phút + tốc độ audio),
+ *    Làm Full Test (chỉ mở khi đủ 200 câu liên tục), Chép chính tả (Part 1–4) và Thảo luận (TestComment).
+ * 3. Hiển thị lịch sử các lượt làm bài của tài khoản trên đề này và modal dẫn tới trang xem lại đáp án/transcript.
+ */
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -176,6 +183,7 @@ const PART_METADATA = [
   },
 ];
 
+// Xác định Part (1..7) của mỗi ContextQuestion dựa trên partNumber, tên Part hoặc số thứ tự câu đầu cụm
 const getContextPartNumber = (context) => {
   const partLabel = context?.part?.namePart || context?.partName || '';
   const explicitPart = Number(context?.partNumber || partLabel.match(/part\s*(\d+)/i)?.[1]);
@@ -251,6 +259,7 @@ const CourseDetailPage = () => {
   const [commentDeleting, setCommentDeleting] = useState(false);
   const [newComment, setNewComment] = useState('');
 
+  // Đếm số câu theo từng Part để lọc danh sách Part thực tế có trong đề và kiểm tra điều kiện đủ 200 câu Full Test
   const testContexts = Array.isArray(test?.contextQuestions) ? test.contextQuestions : [];
   const testQuestionCount = testContexts.reduce((total, context) => total + (Array.isArray(context?.questions) ? context.questions.length : 0), 0);
   const partQuestionCounts = testContexts.reduce((counts, context) => {
@@ -266,7 +275,7 @@ const CourseDetailPage = () => {
     && questionNumbers.every((number) => Number.isInteger(number) && number >= 1 && number <= 200);
   const isFullLengthTest = testQuestionCount === 200 && availableParts.length === 7 && hasCompleteQuestionSequence;
 
-  // Auto-dismiss toast
+  // Tự ẩn toast sau 3 giây
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(null), 3000);
@@ -274,7 +283,7 @@ const CourseDetailPage = () => {
     }
   }, [toast]);
 
-  // Load Test Data
+  // Kiểm tra quyền truy cập đề (VIP / thành viên lớp) trước; nếu hợp lệ mới gọi API tải chi tiết đề thi
   useEffect(() => {
     let cancelled = false;
     const fetchDetail = async () => {
@@ -286,6 +295,7 @@ const CourseDetailPage = () => {
         const accessRes = await examService.getTestAccess(testId);
         if (cancelled) return;
         if (accessRes.code !== 1000 || !accessRes.data) throw new Error('Không tìm thấy đề thi.');
+        // Nếu là đề VIP và chưa mở khóa, dừng ở màn hình thanh toán PayOS chứ không gọi getTestDetail
         if (accessRes.data.vip && !accessRes.data.hasAccess) {
           setTest({
             id: accessRes.data.testId, titleTest: accessRes.data.title,
@@ -316,6 +326,7 @@ const CourseDetailPage = () => {
     return () => { cancelled = true; };
   }, [testId]);
 
+  // Tạo đơn hàng PayOS mở khóa đề VIP và chuyển hướng sang trang thanh toán
   const handleBuyVipTest = async () => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: { pathname: `/courses/${testId}` } } });
@@ -420,7 +431,7 @@ const CourseDetailPage = () => {
     setSelectedParts([]);
   };
 
-  // Start Practice
+  // Chuyển vào phòng thi chế độ Luyện từng phần; kiểm tra chọn ít nhất 1 Part và giới hạn 0–300 phút (0 = không giới hạn)
   const handleStartPractice = () => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: { pathname: `/courses/${testId}` } } });
@@ -444,7 +455,7 @@ const CourseDetailPage = () => {
     navigate(`/courses/${testId}/take?mode=practice&parts=${partsParam}&time=${timeParam}&speed=${encodeURIComponent(audioSpeed)}`);
   };
 
-  // Start Full Test
+  // Chuyển vào phòng thi Full Test 120 phút (chỉ mở khi đề đủ 200 câu liên tục)
   const handleStartFullTest = () => {
     if (!isAuthenticated) {
       navigate('/login', { state: { from: { pathname: `/courses/${testId}` } } });

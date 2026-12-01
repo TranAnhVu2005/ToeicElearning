@@ -1,3 +1,8 @@
+/**
+ * Phần Hero mở đầu của trang chủ (HomePage), gồm slideshow 4 ảnh nền tự chuyển mỗi 7 giây,
+ * câu dẫn giới thiệu nền tảng và 2 nút điều hướng chính (tự đổi sang "Khám phá kho đề thi" nếu đã đăng nhập).
+ * Tôn trọng tùy chọn giảm chuyển động của hệ điều hành (prefers-reduced-motion) và tạm dừng khi ẩn tab.
+ */
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
@@ -32,6 +37,7 @@ const HeroSection = () => {
   const [isPaused, setIsPaused] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
+  // Theo dõi cài đặt giảm chuyển động (Reduced Motion) của trình duyệt/OS để tắt tự động trượt ảnh nếu cần
   useEffect(() => {
     const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const updateMotionPreference = () => setPrefersReducedMotion(motionPreference.matches);
@@ -40,6 +46,7 @@ const HeroSection = () => {
     return () => motionPreference.removeEventListener?.('change', updateMotionPreference);
   }, []);
 
+  // Tự chuyển slide sau mỗi 7 giây (bỏ qua nếu người dùng bấm Tạm dừng hoặc tab đang ẩn)
   useEffect(() => {
     if (isPaused || prefersReducedMotion) return undefined;
 
@@ -52,6 +59,7 @@ const HeroSection = () => {
     return () => window.clearInterval(timer);
   }, [isPaused, prefersReducedMotion]);
 
+  // Cộng thêm độ dài mảng trước khi chia lấy dư để index âm (bấm lùi từ slide 0) vẫn quay vòng đúng về cuối
   const showSlide = (index) => {
     setActiveSlide((index + HERO_SLIDES.length) % HERO_SLIDES.length);
   };

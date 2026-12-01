@@ -5,6 +5,10 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * Request body cho POST /api/user/setpassword: yêu cầu Google ID Token vừa xác thực lại (<= 5 phút)
+ * kèm mật khẩu mới để tránh trường hợp phiên JWT bị chiếm dụng tự đặt mật khẩu cục bộ.
+ */
 @Getter
 @Setter
 public class SetLocalPasswordRequest {

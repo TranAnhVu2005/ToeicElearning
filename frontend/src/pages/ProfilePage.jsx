@@ -1,3 +1,10 @@
+/**
+ * Trang Hồ sơ cá nhân (route "/profile", hỗ trợ ?tab=profile|history|password|payments):
+ * - Tab "profile": cập nhật tên, email, SĐT và upload ảnh đại diện lên Cloudinary qua 1 request multipart.
+ * - Tab "history": tải lịch sử các lượt làm bài thi & luyện Part từ examService.
+ * - Tab "password": tự phân biệt tài khoản Google chưa có mật khẩu cục bộ (canSetLocalPassword) để hiển thị luồng tạo/đổi mật khẩu và đăng xuất khi hoàn tất.
+ * - Tab "payments": tra cứu lịch sử giao dịch PayOS có phân trang.
+ */
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
@@ -80,6 +87,7 @@ const ProfilePage = () => {
   const [passwordCapabilityError, setPasswordCapabilityError] = useState(false);
   const [profileRefresh, setProfileRefresh] = useState(0);
 
+  // Chỉ tải lịch sử thanh toán PayOS khi người dùng mở tab "payments"
   useEffect(() => {
     if (activeTab !== 'payments') return undefined;
     let active = true;
@@ -99,6 +107,7 @@ const ProfilePage = () => {
     return () => { active = false; };
   }, [activeTab, paymentPage, paymentRefresh]);
 
+  // Chỉ tải lịch sử làm bài khi người dùng mở tab "history"
   useEffect(() => {
     if (activeTab !== 'history') return undefined;
     let active = true;
@@ -123,7 +132,7 @@ const ProfilePage = () => {
   }, [activeTab, historyRefresh]);
 
 
-  // Fetch fresh profile on mount
+  // Lấy thông tin hồ sơ mới nhất từ backend và kiểm tra cờ canSetLocalPassword cho tài khoản Google
   useEffect(() => {
     let active = true;
     const fetchFreshProfile = async () => {
@@ -249,7 +258,7 @@ const ProfilePage = () => {
     }
   };
 
-  // Handle Password Change
+  // Đổi mật khẩu cục bộ: thành công sẽ đăng xuất ngay vì backend tăng authVersion khiến JWT cũ vô hiệu
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     setPasswordToast(null);
@@ -290,6 +299,7 @@ const ProfilePage = () => {
     }
   };
 
+  // Thiết lập mật khẩu lần đầu cho tài khoản đăng nhập Google (yêu cầu xác minh lại Google ID token)
   const handleGooglePasswordSetup = async (credentialResponse) => {
     setPasswordToast(null);
     if (!credentialResponse?.credential) {

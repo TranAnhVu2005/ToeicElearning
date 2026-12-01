@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.payment.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
 import com.ctu_cit_nienLuanNganh.toeicLearning.entity.PaymentTransaction;
@@ -33,6 +34,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
+/**
+ * Service giao tiếp HTTP trực tiếp với PayOS API v2 (/v2/payment-requests) và xử lý ký/xác minh chữ ký HMAC-SHA256.
+ * Được VipPurchaseService, TeacherApplicationService và PayosPaymentService gọi khi tạo link hoặc đối soát giao dịch.
+ */
 @Service
 @Slf4j
 public class PayosGatewayService {
@@ -67,14 +72,20 @@ public class PayosGatewayService {
             .connectTimeout(HTTP_TIMEOUT)
             .build();
 
+    /** Kiểm tra hệ thống đã cấu hình đủ 3 khóa PayOS (clientId, apiKey, checksumKey) hay chưa. */
     public boolean isConfigured() {
         return !blank(clientId) && !blank(apiKey) && !blank(checksumKey);
     }
 
+    /** Lấy mức phí đăng ký giáo viên từ cấu hình (mặc định 2.000 VND nếu chưa đặt hoặc không hợp lệ). */
     public long configuredTeacherFee() {
         return teacherApplicationFee > 0 ? teacherApplicationFee : 2000L;
     }
 
+    /**
+     * Sinh mã đơn số nguyên dương (payosOrderCode) gồm 11 chữ số cuối của timestamp + 2 chữ số ngẫu nhiên
+     * để hạn chế trùng lặp mà vẫn nằm gọn trong giới hạn số nguyên dương của PayOS.
+     */
     public String newOrderCode() {
         long timePart = System.currentTimeMillis() % 100_000_000_000L;
         int randomPart = 10 + SECURE_RANDOM.nextInt(90);
@@ -82,6 +93,11 @@ public class PayosGatewayService {
         return String.valueOf(orderCode);
     }
 
+    /**
+     * Gọi PayOS POST /v2/payment-requests để tạo link/QR thanh toán có thời hạn 15 phút.
+     * Chữ ký request được tạo bằng HMAC-SHA256 trên 5 tham số xếp đúng thứ tự bảng chữ cái:
+     * amount, cancelUrl, description, orderCode, returnUrl.
+     */
     public CheckoutLink createCheckout(PaymentTransaction transaction, String remoteAddress) {
         requireConfigured();
         LocalDateTime createdAt = transaction.getPaymentDate() == null
@@ -152,6 +168,10 @@ public class PayosGatewayService {
         }
     }
 
+    /**
+     * Truy vấn trực tiếp trạng thái link thanh toán từ PayOS (GET /v2/payment-requests/{orderCode}).
+     * Dùng khi người dùng quay lại trang kết quả mà webhook chưa về tới (hoặc khi chạy ở localhost).
+     */
     public PayosLinkStatus fetchPaymentLinkInfo(String orderCodeOrTxnRef) {
         if (!isConfigured() || blank(orderCodeOrTxnRef) || !orderCodeOrTxnRef.trim().matches("^\\d{1,16}$")) {
             return null;
@@ -194,6 +214,10 @@ public class PayosGatewayService {
         }
     }
 
+    /**
+     * Xác minh chữ ký webhook từ PayOS: sắp xếp các key trong object data theo bảng chữ cái,
+     * nối thành chuỗi key=value&..., băm HMAC-SHA256 bằng checksumKey rồi so sánh thời gian hằng (MessageDigest.isEqual).
+     */
     public boolean verifyWebhookSignature(Map<String, Object> data, String signature) {
         if (!isConfigured() || data == null || blank(signature)) {
             return false;
@@ -206,6 +230,7 @@ public class PayosGatewayService {
         );
     }
 
+    /** Tạo URL điều hướng về trang kết quả của frontend khi trình duyệt quay lại từ cổng PayOS. */
     public String redirectAfterReturn(MultiValueMap<String, String> query) {
         String txnRef = first(query, "txnRef");
         if (blank(txnRef)) {
@@ -218,6 +243,7 @@ public class PayosGatewayService {
         return buildFrontendResultUrl(null, "invalid");
     }
 
+    /** Ghép URL trang /payment/result trên frontend kèm query txnRef và trạng thái xác minh (nếu có). */
     public String buildFrontendResultUrl(String transactionReference, String verificationStatus) {
         String baseUrl = frontendResultUrl;
         if (blank(baseUrl) || baseUrl.contains("your-frontend-domain.example")) {
@@ -239,6 +265,7 @@ public class PayosGatewayService {
         return builder.build().encode().toUriString();
     }
 
+    // Chuẩn hóa map data webhook thành chuỗi key=value xếp theo bảng chữ cái (TreeMap) đúng quy tắc tính checksum PayOS.
     private String convertDataToSignatureString(Map<String, Object> data) {
         TreeMap<String, Object> sorted = new TreeMap<>(data);
         StringBuilder sb = new StringBuilder();
@@ -268,6 +295,7 @@ public class PayosGatewayService {
         return sb.toString();
     }
 
+    // PayOS giới hạn nội dung chuyển khoản (description) tối đa 25 ký tự.
     private String buildPayosDescription(PaymentTransaction transaction, long orderCode) {
         String codeSuffix = String.valueOf(orderCode);
         if (codeSuffix.length() > 9) {

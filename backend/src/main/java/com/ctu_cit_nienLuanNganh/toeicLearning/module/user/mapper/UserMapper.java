@@ -4,6 +4,10 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.entity.User;
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.user.dto.UserResponseDTO;
 import org.springframework.stereotype.Component;
 
+/**
+ * Mapper chuyển đổi User entity sang UserResponseDTO, đồng thời suy ra 2 cờ bảo mật
+ * hasLocalPassword và canSetLocalPassword để frontend hiển thị đúng form ở tab Bảo mật.
+ */
 @Component
 public class UserMapper {
     public UserResponseDTO toDTO(User u) {

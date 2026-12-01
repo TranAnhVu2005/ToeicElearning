@@ -10,8 +10,13 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
+/**
+ * Truy vấn hồ sơ đăng ký làm giáo viên (TeacherApplication).
+ * Phục vụ luồng nộp hồ sơ + thanh toán phí xét duyệt của người dùng và màn hình duyệt/từ chối của Admin.
+ */
 public interface TeacherApplicationRepository extends BaseRepository<TeacherApplication, String> {
-    // Use native FOR UPDATE so MariaDB does not fail on Hibernate's generated "FOR UPDATE OF alias".
+    // Khóa dòng hồ sơ khi Admin duyệt/từ chối hoặc khi PayOS callback cập nhật trạng thái thanh toán để tránh xử lý trùng.
+    // Dùng native SQL SELECT ... FOR UPDATE vì Hibernate 7.4 sinh "FOR UPDATE OF alias" gây lỗi trên MariaDB.
     @Query(value = "SELECT a.* FROM teacher_application a WHERE a.id = :id FOR UPDATE", nativeQuery = true)
     Optional<TeacherApplication> findForUpdate(@Param("id") String id);
 

@@ -23,6 +23,11 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
+/**
+ * Bộ xác minh Google ID Token (OIDC) phía server, được gọi bởi AuthServiceImpl (loginWithGoogle)
+ * và UserServiceImpl (setLocalPassword). Tự tải và cache JWK public keys từ Google, kiểm tra chữ ký RS256
+ * cùng các claim iss, aud/azp, exp/iat và email_verified trước khi tin cậy danh tính người dùng.
+ */
 @Component
 public class GoogleIdTokenVerifier {
     private static final URI GOOGLE_JWKS_URI = URI.create("https://www.googleapis.com/oauth2/v3/certs");
@@ -42,6 +47,7 @@ public class GoogleIdTokenVerifier {
     private volatile CachedKeys cachedKeys;
     private volatile Instant lastForcedRefresh = Instant.EPOCH;
 
+    // Xác minh toàn bộ Google ID Token: cấu trúc 3 phần JWT -> header RS256/kid -> chữ ký RSA -> claims
     public VerifiedGoogleIdentity verify(String idToken) {
         try {
             if (clientId == null || clientId.isBlank() || idToken == null || idToken.length() > MAX_TOKEN_LENGTH) {
@@ -57,6 +63,7 @@ public class GoogleIdTokenVerifier {
             String keyId = text(header, "kid");
             if (keyId == null || keyId.length() > 128) throw new IllegalArgumentException("Missing JWT key id");
 
+            // Nếu kid chưa có trong cache (Google vừa xoay khóa), ép tải lại JWKS tối đa 1 lần/phút
             RSAPublicKey publicKey = findKey(keyId, false);
             if (publicKey == null) publicKey = findKey(keyId, true);
             if (publicKey == null) throw new IllegalArgumentException("Unknown Google signing key");
@@ -95,11 +102,12 @@ public class GoogleIdTokenVerifier {
         } catch (AppException exception) {
             throw exception;
         } catch (Exception exception) {
-            // Do not log token, claims, or upstream response: all can contain personal/authentication data.
+            // Không log token hay claims để tránh lộ thông tin xác thực/dữ liệu cá nhân vào log
             throw new AppException(ErrorCode.UNAUTHENTICATED);
         }
     }
 
+    // Dùng cho thao tác nhạy cảm (setLocalPassword): ngoài verify chuẩn còn ép token phải mới phát hành <= 5 phút (300s)
     public VerifiedGoogleIdentity verifyRecent(String idToken) {
         VerifiedGoogleIdentity identity = verify(idToken);
         long now = Instant.now().getEpochSecond();
@@ -109,6 +117,7 @@ public class GoogleIdTokenVerifier {
         return identity;
     }
 
+    // Kiểm tra claim aud khớp google.client-id; nếu aud là mảng nhiều phần tử thì bắt buộc azp cũng phải khớp
     private void validateAudience(JsonNode claims) {
         JsonNode audience = claims.path("aud");
         boolean matches = audience.isTextual() && clientId.equals(audience.asText());
@@ -124,6 +133,7 @@ public class GoogleIdTokenVerifier {
         return keys.keys().get(keyId);
     }
 
+    // Tải bộ khóa RSA công khai từ Google JWKS và cache theo header Cache-Control (giới hạn 60s..24h)
     private CachedKeys getKeys(boolean refresh) throws Exception {
         CachedKeys current = cachedKeys;
         if (!refresh && current != null && Instant.now().isBefore(current.expiresAt())) return current;
@@ -191,6 +201,7 @@ public class GoogleIdTokenVerifier {
         return value != null && value.isTextual() ? value.asText() : null;
     }
 
+    // Chỉ chấp nhận URL ảnh đại diện HTTPS thuộc domain googleusercontent.com để tránh nhét URL lạ vào avatar
     private static boolean isGoogleHostedPicture(String value) {
         if (value == null || value.length() > 2048) return false;
         try {

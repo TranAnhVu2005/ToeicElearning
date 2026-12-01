@@ -20,6 +20,11 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.service.AuditEventService;
 
+/**
+ * Controller xử lý xác thực công khai (/api/auth/register, /login, /google) — nằm trong allowlist của SecurityConfig.
+ * Chặn brute-force/spam bằng LoginRateLimitService (hash bucket theo IP & định danh), ủy quyền nghiệp vụ
+ * cho AuthService và ghi lại sự kiện vào bảng audit_event thông qua AuditEventService.
+ */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
@@ -28,6 +33,7 @@ public class AuthController {
     private final LoginRateLimitService loginRateLimitService;
     private final AuditEventService auditEventService;
 
+    // Đăng ký tài khoản LOCAL: giới hạn tối đa 10 lần/IP và 5 lần/email trong 15 phút (đếm ngay mỗi lượt gửi)
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<AuthResponseDTO>> register(@Valid @RequestBody RegisterRequest request, HttpServletRequest httpRequest)
     {
@@ -42,6 +48,7 @@ public class AuthController {
                 .body(ApiResponse.success("Đăng ký tài khoản thành công", response));
     }
 
+    // Đăng nhập LOCAL (email hoặc SĐT): kiểm tra rate-limit trước, chỉ tăng bộ đếm lỗi khi sai mật khẩu hoặc tài khoản bị khóa (403/2009)
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponseDTO>> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest)
     {
@@ -61,6 +68,7 @@ public class AuthController {
         }
     }
 
+    // Đăng nhập bằng Google ID Token: giới hạn 30 lượt/IP trong 15 phút, xác thực OIDC ở backend và ghi audit log
     @PostMapping("/google")
     public ResponseEntity<ApiResponse<AuthResponseDTO>> loginWithGoogle(@Valid @RequestBody GoogleLoginRequest request, HttpServletRequest httpRequest){
         String clientIp = httpRequest.getRemoteAddr();

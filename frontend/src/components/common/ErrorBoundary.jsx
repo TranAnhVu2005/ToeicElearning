@@ -1,3 +1,9 @@
+/**
+ * ErrorBoundary bọc ngoài cây route trong App.jsx để bắt các lỗi runtime phát sinh lúc render
+ * ở bất kỳ component con nào (ví dụ lỗi dữ liệu null, chunk lazy load lỗi...).
+ * Thay vì để React sập thành trang trắng, component chuyển sang hiển thị màn hình báo lỗi có nút tải lại hoặc về trang chủ.
+ * Lưu ý: Bắt buộc phải viết bằng class component vì React chưa hỗ trợ getDerivedStateFromError cho function component.
+ */
 import React from 'react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 
@@ -7,14 +13,17 @@ class ErrorBoundary extends React.Component {
     this.state = { hasError: false };
   }
 
+  // React tự gọi lifecycle này ngay khi có lỗi render ở cây con để bật trạng thái fallback UI
   static getDerivedStateFromError() {
     return { hasError: true };
   }
 
+  // Reload toàn trang để nạp lại bundle và state sạch từ đầu
   handleReload = () => {
     window.location.reload();
   };
 
+  // Dùng window.location.href thay vì navigate() vì bản thân Router bên trong có thể đang bị lỗi
   handleGoHome = () => {
     window.location.href = '/';
   };

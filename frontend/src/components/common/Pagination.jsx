@@ -1,12 +1,17 @@
+/**
+ * Thanh phân trang dùng chung cho các danh sách dài (kho đề thi, bảng quản trị người dùng, giao dịch...).
+ * Đánh số trang bắt đầu từ 1 (1-based) để khớp với tham số page mà các trang frontend đang dùng.
+ */
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 const Pagination = ({ currentPage, totalPages, onPageChange }) => {
+  // Nếu chỉ có 1 trang hoặc chưa có dữ liệu thì ẩn luôn thanh phân trang
   if (totalPages <= 1) return null;
 
+  // Rút gọn dãy số trang: luôn giữ trang đầu, trang cuối và vùng quanh trang hiện tại (+/- 1), phần ở giữa gom thành '...'
   const pages = [];
   for (let i = 1; i <= totalPages; i++) {
-    // Show first, last, and current +/- 1
     if (i === 1 || i === totalPages || (i >= currentPage - 1 && i <= currentPage + 1)) {
       pages.push(i);
     } else if (pages[pages.length - 1] !== '...') {

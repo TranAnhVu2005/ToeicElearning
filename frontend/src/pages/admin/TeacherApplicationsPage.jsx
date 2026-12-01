@@ -1,3 +1,7 @@
+/**
+ * Trang duyệt hồ sơ đăng ký giáo viên (/admin/teacher-applications).
+ * Luồng nghiệp vụ: ứng viên đăng ký và thanh toán phí qua PayOS -> trạng thái chuyển sang PENDING_REVIEW -> admin duyệt (cấp quyền ROLE_TEACHER) hoặc từ chối kèm lý do.
+ */
 import React, { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, ClipboardCheck, RefreshCw, Search, X } from 'lucide-react';
 import { teacherApplicationService } from '../../services/teacherApplicationService';
@@ -16,6 +20,7 @@ const amountText = (value) =>
   );
 
 const TeacherApplicationsPage = () => {
+  // Mặc định mở tab "Chờ duyệt" để admin xử lý nhanh các hồ sơ đã thanh toán xong
   const [status, setStatus] = useState('PENDING_REVIEW');
   const [rows, setRows] = useState([]);
   const [page, setPage] = useState(1);
@@ -27,6 +32,7 @@ const TeacherApplicationsPage = () => {
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
 
+  // Tải danh sách hồ sơ đăng ký giáo viên theo trạng thái và số trang
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -47,6 +53,7 @@ const TeacherApplicationsPage = () => {
     load();
   }, [load]);
 
+  // Duyệt hồ sơ: backend sẽ nâng role ứng viên lên ROLE_TEACHER (chỉ hợp lệ khi đã thanh toán SUCCESS)
   const approve = async (id) => {
     setBusyId(id);
     setError('');
@@ -61,6 +68,7 @@ const TeacherApplicationsPage = () => {
     }
   };
 
+  // Từ chối hồ sơ kèm lý do (từ modal), lưu lại để ứng viên xem được phản hồi
   const reject = async (event) => {
     event.preventDefault();
     if (!rejecting) return;
@@ -106,6 +114,7 @@ const TeacherApplicationsPage = () => {
           </div>
         )}
 
+        {/* Thanh lọc trạng thái hồ sơ */}
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-white p-4">
           <label className="flex items-center gap-2.5 text-xs font-semibold uppercase tracking-wider text-slate-700">
             <Search size={15} className="text-[#1D4ED8]" /> Trạng thái
@@ -127,6 +136,7 @@ const TeacherApplicationsPage = () => {
           <span className="text-xs font-semibold tabular-nums text-slate-600">{totalElements} hồ sơ</span>
         </div>
 
+        {/* Bảng danh sách hồ sơ ứng viên kèm trạng thái thanh toán PayOS và nút duyệt/từ chối */}
         <section className="overflow-hidden border border-slate-200 bg-white">
           {loading ? (
             <p className="p-8 text-center text-sm text-slate-500">Đang tải hồ sơ…</p>
@@ -228,6 +238,7 @@ const TeacherApplicationsPage = () => {
         </section>
       </div>
 
+      {/* Modal nhập lý do từ chối hồ sơ giáo viên */}
       {rejecting && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="presentation">
           <form

@@ -1,11 +1,9 @@
+/**
+ * Họa tiết SVG dây hoa cúc trang trí (chỉ mang tính thẩm mỹ, dùng làm dải phân cách ở trang chủ).
+ * Đặt aria-hidden="true" và pointer-events-none để trình đọc màn hình bỏ qua và không chắn thao tác chuột.
+ */
 import React from 'react';
 
-/**
- * FloralGarland
- * A decorative botanical garland divider with blooming daisy flowers,
- * fresh leafy vines, and a gentle fluttering butterfly.
- * Inspired by classic editorial bookplate illustrations.
- */
 const FloralGarland = ({ className = '' }) => {
   return (
     <div

@@ -7,6 +7,9 @@ import lombok.Getter;
 import lombok.Setter;
 import jakarta.validation.constraints.NotBlank;
 
+/**
+ * Request body cho API POST /api/auth/register để tạo tài khoản học viên mới theo phương thức LOCAL.
+ */
 @Getter
 @Setter
 public class RegisterRequest {

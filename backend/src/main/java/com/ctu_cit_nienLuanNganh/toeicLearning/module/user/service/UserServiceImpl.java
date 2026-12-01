@@ -18,6 +18,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+/**
+ * Triển khai nghiệp vụ quản lý hồ sơ và mật khẩu của người dùng (UserController -> UserServiceImpl).
+ * Phối hợp UserRepository (dùng SELECT ... FOR UPDATE cho thao tác ghi), CloudinaryService,
+ * GoogleIdTokenVerifier, AuditEventService và NotificationService.
+ */
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService{
@@ -29,7 +34,7 @@ public class UserServiceImpl implements UserService{
     private final GoogleIdTokenVerifier googleIdTokenVerifier;
     private final NotificationService notificationService;
 
-
+    // Đọc lại user mới nhất từ DB (kèm role) để trả streak, tổng điểm và trạng thái mật khẩu
     @Override
     public UserResponseDTO viewProfile(User u) {
         User user = userRepository.findByIdWithRole(u.getId())
@@ -37,6 +42,8 @@ public class UserServiceImpl implements UserService{
         return userMapper.toDTO(user);
     }
 
+    // Cập nhật hồ sơ: khóa bản ghi FOR UPDATE -> kiểm tra isLocked -> kiểm tra trùng email/SĐT mới
+    // -> nếu có upload ảnh mới thì tải lên Cloudinary, lưu DB xong mới xóa ảnh cũ để tránh mất ảnh khi lỗi
     @Override
     @Transactional
     public UserResponseDTO updateProfile(User currentUser, UserUpdateProfileRequest request) {
@@ -80,7 +87,8 @@ public class UserServiceImpl implements UserService{
             }
         }
 
-        if(request.getFile()!=null && !request.getFile().isEmpty()){ // Thêm !isEmpty() vì có thể file không gửi lên nhưng nó vẫn gửi dưới dạng byte 0
+        // Kiểm tra !isEmpty() vì client có thể gửi trường file rỗng (0 byte) trong multipart form
+        if(request.getFile()!=null && !request.getFile().isEmpty()){
             previousAvatarUrl = user.getUserAvatar();
             String newAvatarUrl = cloudinaryService.uploadFile(request.getFile(),"Resource/toeic-learning/avatars");
             user.setUserAvatar(newAvatarUrl);
@@ -94,6 +102,10 @@ public class UserServiceImpl implements UserService{
         return userMapper.toDTO(updatedUser);
     }
 
+    // Đổi mật khẩu cục bộ:
+    // - Khóa dòng user FOR UPDATE, chặn tài khoản bị khóa hoặc tài khoản Google-only chưa có mật khẩu local
+    // - Đối chiếu mật khẩu cũ và không cho phép đặt lại trùng mật khẩu hiện tại
+    // - Tăng authVersion để vô hiệu hóa toàn bộ JWT cũ đang tồn tại, ghi audit log và gửi thông báo bảo mật
     @Override
     @Transactional
     public void changePassword(User currentUser, UserChangePasswordRequest request) {
@@ -127,6 +139,10 @@ public class UserServiceImpl implements UserService{
         );
     }
 
+    // Đặt mật khẩu cục bộ cho tài khoản Google-only:
+    // - Chỉ cho phép nếu user đã có googleSub và chưa từng đặt userPassword
+    // - Ép xác thực lại Google ID token mới phát hành <= 5 phút (verifyRecent) và phải khớp đúng googleSub của user
+    // - Mã hóa mật khẩu, tăng authVersion để buộc đăng nhập lại, ghi audit log và gửi thông báo bảo mật
     @Override
     @Transactional
     public void setLocalPassword(User currentUser, SetLocalPasswordRequest request) {

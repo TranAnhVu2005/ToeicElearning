@@ -10,6 +10,10 @@ import lombok.experimental.SuperBuilder;
 
 import java.util.List;
 
+/**
+ * Dữ liệu một Part cụ thể trả về từ GET /api/exam/{testID}/parts/{partID}.
+ * Dùng @JsonView(ApiViews.ExamDetail.class) ở controller để chỉ serialize nội dung đề thi, ẩn correctAnswer khi đang làm bài.
+ */
 @Getter
 @Setter
 @SuperBuilder

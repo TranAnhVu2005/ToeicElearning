@@ -28,6 +28,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
+/**
+ * Service tổng hợp số liệu thống kê cho Admin Dashboard (được AdminController gọi).
+ * Gom số liệu người dùng online (cửa sổ 5 phút từ UserPresence), lượt làm bài (ExamSession/TestResult)
+ * và lượt đăng nhập (AuditEvent lưu theo UTC) quy đổi về múi giờ báo cáo APP_REPORTING_TIME_ZONE.
+ */
 @Service
 @RequiredArgsConstructor
 public class AdminMetricsService {
@@ -41,6 +46,7 @@ public class AdminMetricsService {
     @Value("${app.reporting.time-zone:Asia/Ho_Chi_Minh}")
     private String reportingTimeZone;
 
+    // Tổng hợp số liệu thẻ overview: user online 5 phút gần nhất + thống kê hôm nay và từ đầu tháng
     @Transactional
     public AdminOverviewMetricsResponse overview() {
         ZoneId zone = reportingZone();
@@ -70,6 +76,7 @@ public class AdminMetricsService {
                 .build();
     }
 
+    // Trả về chuỗi số lượt bắt đầu & nộp bài từng ngày trong [from, to], tự lấp đầy ngày không có dữ liệu bằng 0
     @Transactional
     public List<DailyTestMetricsResponse> dailyTests(LocalDate from, LocalDate to) {
         validateDailyRange(from, to);
@@ -86,6 +93,7 @@ public class AdminMetricsService {
         return result;
     }
 
+    // Trả về chuỗi hoạt động theo từng ngày (login + làm bài) trong [from, to], có lấp đầy ngày 0
     @Transactional
     public List<ActivityMetricsPointResponse> dailyActivity(LocalDate from, LocalDate to) {
         validateDailyRange(from, to);
@@ -111,6 +119,7 @@ public class AdminMetricsService {
         return result;
     }
 
+    // Trả về chuỗi hoạt động gộp theo từng tháng (1..24 tháng gần nhất), có lấp đầy tháng không có hoạt động bằng 0
     @Transactional
     public List<ActivityMetricsPointResponse> monthlyActivity(int months) {
         if (months < 1 || months > MAX_MONTHLY_SERIES) {
@@ -144,6 +153,7 @@ public class AdminMetricsService {
         return result;
     }
 
+    // Chặn truy vấn quá xa: from <= to <= hôm nay, và khoảng tối đa 367 ngày (from + 366 >= to) để tránh phình response
     private void validateDailyRange(LocalDate from, LocalDate to) {
         if (from == null || to == null || from.isAfter(to) || to.isAfter(LocalDate.now(reportingZone()))
                 || from.plusDays(366).isBefore(to)) {
@@ -159,6 +169,7 @@ public class AdminMetricsService {
         return aggregate;
     }
 
+    // Gom các event login (lưu theo UTC) về ngày hoặc tháng theo múi giờ báo cáo trước khi đưa vào bucket
     private <K> Map<K, LoginAggregate> aggregateLogins(
             LocalDateTime localStart, LocalDateTime localEnd, ZoneId zone, Function<LocalDate, K> bucketMapper) {
         Map<K, LoginAggregate> buckets = new HashMap<>();
@@ -172,6 +183,7 @@ public class AdminMetricsService {
         return buckets;
     }
 
+    // Đổi khoảng [localStart, localEnd) từ múi giờ báo cáo sang UTC để khớp với cột occurred_at_utc của audit_event
     private List<Object[]> fetchLogins(LocalDateTime localStart, LocalDateTime localEnd, ZoneId zone) {
         LocalDateTime utcStart = localStart.atZone(zone).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
         LocalDateTime utcEnd = localEnd.atZone(zone).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();

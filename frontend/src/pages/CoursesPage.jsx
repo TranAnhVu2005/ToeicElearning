@@ -1,3 +1,9 @@
+/**
+ * Trang Thư viện đề thi (route "/courses"):
+ * hiển thị danh sách đề thi PUBLISHED lấy từ examService.getTests(),
+ * hỗ trợ tìm kiếm (debounce 300ms), lọc đề Miễn phí/VIP, sắp xếp, phân trang,
+ * gọi nhanh trợ lý AI Nuna và thao tác sửa/gỡ đề dành riêng cho Admin.
+ */
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -61,6 +67,7 @@ const CoursesPage = () => {
     setDeleteModalOpen(true);
   };
 
+  // Xác nhận xóa/gỡ đề (Admin): nếu đề đã có lịch sử làm bài/giao dịch backend trả ARCHIVED (chuyển về DRAFT), ngược lại xóa cứng
   const handleConfirmDelete = async () => {
     if (!selectedTest) return;
     try {
@@ -85,7 +92,7 @@ const CoursesPage = () => {
     }
   };
 
-  // Fetch tests from Backend API GET /api/exam/list
+  // Gọi API lấy danh sách đề PUBLISHED từ GET /api/exam/list theo bộ lọc & trang hiện tại
   const fetchTests = useCallback(async (page, search, sort, dir, category, vip) => {
     setLoading(true);
     setError(null);
@@ -94,7 +101,7 @@ const CoursesPage = () => {
       const res = await examService.getTests(page, pageSize, search, sort, dir, 'PUBLISHED', category.toUpperCase(), isVipParam);
       if (res.code === 1000 && res.data) {
         let content = res.data.content || [];
-        // Lọc dự phòng phía client đảm bảo kết quả chính xác tuyệt đối
+        // Lọc lại phía client để đảm bảo hiển thị đúng gói VIP/FREE kể cả khi API không lọc khớp
         if (vip === 'VIP') {
           content = content.filter((t) => t.isVip === true);
         } else if (vip === 'FREE') {
@@ -120,7 +127,7 @@ const CoursesPage = () => {
     }
   }, [pageSize]);
 
-  // Initial load and filter effect
+  // Debounce 300ms để tránh gọi API liên tục khi người dùng đang gõ ô tìm kiếm
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchTests(currentPage, searchTerm, sortBy, direction, activeFilter, vipFilter);

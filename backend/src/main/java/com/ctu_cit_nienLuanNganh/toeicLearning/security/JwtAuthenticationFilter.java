@@ -18,12 +18,27 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.Collections;
 
+/**
+ * Bộ lọc JWT chạy một lần cho mỗi HTTP request (đứng trước {@code UsernamePasswordAuthenticationFilter}
+ * trong {@link com.ctu_cit_nienLuanNganh.toeicLearning.config.SecurityConfig}).
+ * Chịu trách nhiệm đọc Bearer token, đối chiếu tài khoản trong DB (trạng thái khóa và {@code authVersion}),
+ * rồi gắn {@link User} entity làm principal vào {@link SecurityContextHolder}.
+ */
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtService jwtService;
     private final UserRepository userRepository;
 
+    /**
+     * Quy trình lọc từng request:
+     * 1) Bỏ qua các endpoint đăng nhập/đăng ký/Google OAuth để tránh xử lý token cũ gửi kèm.
+     * 2) Nếu có header {@code Authorization: Bearer ...}, tách {@code userId} và nạp User kèm Role từ DB.
+     * 3) Chặn ngay tài khoản bị khóa ({@code isLocked = true}): trả thẳng HTTP 403 cùng mã lỗi {@code 2009}
+     *    và ngắt filter chain (không cho vào controller).
+     * 4) Kiểm tra chữ ký, hạn token và {@code authVersion} qua {@link JwtService#isTokenValid};
+     *    nếu khớp thì nạp quyền {@code ROLE_*} và đặt {@link User} vào {@code SecurityContextHolder}.
+     */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
@@ -71,7 +86,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
             }
         } catch (RuntimeException ignored) {
-            // Invalid/expired bearer tokens remain unauthenticated. Never log token or parser details.
+            // Token sai chữ ký/hết hạn giữ trạng thái chưa xác thực để EntryPoint xử lý 401; không ghi log token
         }
 
         filterChain.doFilter(request, response);

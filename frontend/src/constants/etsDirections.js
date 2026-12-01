@@ -1,5 +1,10 @@
-// HƯỚNG DẪN (DIRECTIONS) VÀ QUY CÁCH CHUẨN ETS TOEIC MỚI NHẤT (ETS 2026 FORMAT)
+/*
+ * Hằng số tĩnh lưu đề mục hướng dẫn (Directions) và mô tả cấu trúc 7 Part theo chuẩn ETS TOEIC.
+ * Được các trang làm bài/chi tiết đề thi (ExamTakePage, CourseDetailPage...) import để hiển thị
+ * phần giới thiệu Listening/Reading và ghi chú đặc thù của từng Part (Part 2 chỉ có 3 đáp án A/B/C, v.v.).
+ */
 
+// Hướng dẫn tổng quát cho 2 kỹ năng Listening (45 phút, 100 câu) và Reading (75 phút, 100 câu)
 export const ETS_GENERAL_DIRECTIONS = {
   listening: {
     title: 'LISTENING TEST',
@@ -16,6 +21,8 @@ export const ETS_GENERAL_DIRECTIONS = {
       'In the Reading test, you will read a variety of texts and answer several different types of reading comprehension questions. The entire Reading test will last 75 minutes. There are three parts, and directions are given for each part. You must mark your answers on the separate answer sheet. Do not write your answers in your test book.',
   },
 };
+
+// Hướng dẫn chi tiết theo từng Part (key 1..7 khớp với partNumber trong hệ thống)
 
 export const ETS_PART_DIRECTIONS = {
   1: {

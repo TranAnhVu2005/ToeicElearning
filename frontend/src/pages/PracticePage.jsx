@@ -1,3 +1,9 @@
+/**
+ * Trang Luyện tập theo Part (PracticePage):
+ * tải danh sách đề đã xuất bản từ examService để người dùng chọn một bộ đề làm nguồn,
+ * lọc 7 Part theo kỹ năng Listening/Reading và điều hướng sang CourseDetailPage với ?practicePart=.
+ * (Lưu ý: trong App.jsx hiện tại route /practice được redirect về /courses).
+ */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Headphones, BookOpen, Clock, CheckCircle2, PlayCircle, Filter, Search, AlertCircle } from 'lucide-react';
@@ -13,6 +19,7 @@ const PracticePage = () => {
   const [selectedTestId, setSelectedTestId] = useState('');
   const [testSearch, setTestSearch] = useState('');
 
+  // Tải danh sách đề PUBLISHED để người dùng chọn làm nguồn luyện theo từng Part
   const loadTests = useCallback(async () => {
     try {
       const response = await examService.getTests(1, 100, '', 'createdAt', 'DESC', 'PUBLISHED', 'ALL');
@@ -32,6 +39,7 @@ const PracticePage = () => {
 
   useEffect(() => { loadTests(); }, [loadTests]);
 
+  // Danh sách mô tả tĩnh 7 Part theo cấu trúc chuẩn TOEIC
   const parts = [
     {
       id: 1,

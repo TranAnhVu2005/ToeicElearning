@@ -1,3 +1,10 @@
+/**
+ * Tập hợp tài nguyên hình ảnh và 2 component hiển thị linh vật chú cún Nuna (trước đây tên Toby/Muc).
+ * Xuất ra:
+ * - TOBY_IMAGES (cùng alias MUC_IMAGES, NUNA_IMAGES): map từ mood sang file ảnh để AiAssistantWidget, Footer, HomeLearningSection dùng chung.
+ * - TobyAvatar (alias MucAvatar, NunaAvatar): avatar tròn cỡ nhỏ/vừa có chấm xanh online tùy chọn.
+ * - TobyCompanionBanner: banner đồng hành có nút bấm đổi biểu cảm giữa mood chính và secondaryMood.
+ */
 import React, { useState } from 'react';
 import tobyCompletion from '../../assets/img/mascot/toby_completion.png';
 import tobyEncouragement from '../../assets/img/mascot/toby_encouragement.png';
@@ -21,9 +28,11 @@ export const TOBY_IMAGES = {
   trophy: tobyWinningTrophy,
 };
 
+// Bộ alias giữ tương thích ngược nếu nơi khác vẫn import theo tên cũ MUC_IMAGES / NUNA_IMAGES
 export const MUC_IMAGES = TOBY_IMAGES;
 export const NUNA_IMAGES = TOBY_IMAGES;
 
+// Câu mô tả ngắn hiện trên tooltip (title) ứng với từng trạng thái biểu cảm của Nuna
 const MOOD_LABELS = {
   completion: 'Nuna khen: Hoàn thành xuất sắc!',
   encouragement: 'Nuna cổ vũ: Cố lên bạn ơi!',
@@ -36,9 +45,7 @@ const MOOD_LABELS = {
   trophy: 'Cùng Nuna phá kỷ lục điểm số!',
 };
 
-/**
- * Circular / Rounded Avatar of Nuna for Chat Headers, Navbar, Message Bubbles, and Badges
- */
+// Avatar tròn của Nuna dùng trên header cửa sổ chat, thanh điều hướng hoặc thẻ kết quả
 export const TobyAvatar = ({
   mood = 'cheering',
   size = 'md',
@@ -81,9 +88,7 @@ export const TobyAvatar = ({
 export const MucAvatar = TobyAvatar;
 export const NunaAvatar = TobyAvatar;
 
-/**
- * Duolingo-style Companion Banner with Nuna's expressive illustration, speech bubble, and interactive mood cycling
- */
+// Banner đồng hành có ảnh minh họa Nuna, lời thoại và cụm nút bấm hành động
 export const TobyCompanionBanner = ({
   mood = 'cheering',
   secondaryMood = null,

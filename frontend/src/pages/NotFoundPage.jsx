@@ -1,3 +1,7 @@
+/**
+ * Trang báo lỗi 404 (route "*" fallback trong App.jsx):
+ * hiển thị khi người dùng nhập URL không tồn tại, cung cấp lối quay về trang chủ hoặc kho đề.
+ */
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, BookOpen, Home } from 'lucide-react';

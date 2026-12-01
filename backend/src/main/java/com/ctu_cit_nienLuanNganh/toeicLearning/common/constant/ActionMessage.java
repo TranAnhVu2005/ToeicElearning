@@ -1,7 +1,10 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.common.constant;
 
+/**
+ * Tập hợp các hằng số tên hành động CRUD dùng chung khi cần ghi nhận hoặc trả thông điệp thống nhất.
+ */
 public class ActionMessage {
-    // Chặn không cho khởi tạo đối tượng từ class này
+    // Chặn khởi tạo đối tượng từ lớp tiện ích chỉ chứa hằng số
     private ActionMessage() {}
 
     public static final String GET = "GET";

@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.media.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.service.CloudinaryService;
@@ -12,11 +13,19 @@ import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 
+/**
+ * Quản lý sổ đăng ký các file media riêng tư của đề thi (audio/ảnh có deliveryType = "authenticated").
+ * Được MediaController gọi khi upload và ExamServiceImpl gọi để kiểm tra quyền gắn media vào câu hỏi/đề thi.
+ */
 @Service
 @RequiredArgsConstructor
 public class ExamMediaAssetService {
     private final ExamMediaAssetRepository assetRepository;
 
+    /**
+     * Lưu thông tin media riêng tư vừa tải lên Cloudinary.
+     * Chỉ chấp nhận deliveryType là "authenticated", resourceType là "image" hoặc "video" và chưa trùng publicId.
+     */
     @Transactional
     public void registerUpload(User uploader, CloudinaryService.PrivateMediaUpload uploaded, String resourceType) {
         if (uploader == null || uploaded == null || !"authenticated".equals(uploaded.deliveryType())
@@ -35,6 +44,10 @@ public class ExamMediaAssetService {
                 .build());
     }
 
+    /**
+     * Xác minh người tạo/sửa đề có quyền dùng publicId này không (chỉ ADMIN hoặc chính người đã upload),
+     * đồng thời đối chiếu khớp format, resourceType và deliveryType để tránh giả mạo metadata media.
+     */
     @Transactional
     public boolean canUse(User actor, String publicId, String format, String deliveryType, String resourceType) {
         if (actor == null || publicId == null) return false;
@@ -47,6 +60,10 @@ public class ExamMediaAssetService {
                 .isPresent();
     }
 
+    /**
+     * Kiểm tra publicId có thuộc nhóm tài nguyên riêng tư (authenticated) hay không,
+     * dùng để MediaController chặn truy cập qua route công khai /api/media/local/**.
+     */
     @Transactional
     public boolean isRegisteredPrivateAsset(String publicId) {
         return publicId != null && assetRepository.findByPublicId(publicId)
@@ -54,6 +71,7 @@ public class ExamMediaAssetService {
                 .isPresent();
     }
 
+    /** Xóa bản ghi vết media khỏi DB sau khi xóa đề hoặc dọn file trên Cloudinary. */
     @Transactional
     public void forget(String publicId) {
         if (publicId != null && !publicId.isBlank()) assetRepository.deleteByPublicId(publicId);

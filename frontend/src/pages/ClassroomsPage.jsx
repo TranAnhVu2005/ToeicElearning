@@ -1,3 +1,7 @@
+/**
+ * Trang Không gian Lớp học TOEIC (/classrooms), thiết kế theo bố cục 4 tab kiểu Google Classroom (Bảng tin, Bài tập trên lớp, Mọi người, Điểm).
+ * Phối hợp AuthContext + classroomService + examService để giáo viên quản lý lớp/tài liệu PDF/giao bài/chấm điểm và học viên vào lớp làm bài/nộp PDF.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -179,6 +183,7 @@ const getAssignmentStatusLabel = (status, late) => {
   return assignmentStatusLabels[status] || status || 'Chưa có trạng thái';
 };
 
+// Chuyển đổi ngày giờ giữa múi giờ Việt Nam (+07:00) và input datetime-local để không bị lệch giờ khi giao bài tập
 const formatVietnamDateTime = (value) => {
   if (!value) return '—';
   const hasZone = /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
@@ -228,6 +233,8 @@ const getDeadlineHint = (value, now) => {
   return `Còn ${Math.ceil(difference / (24 * 60 * 60 * 1000))} ngày`;
 };
 
+// Cơ chế chống race condition: tăng version mỗi lần gọi API theo từng key (members, materials, assignments...);
+// khi response về muộn hơn một request mới hơn, isCurrentRequest sẽ trả false để bỏ qua dữ liệu cũ.
 const nextRequestVersion = (versions, key) => {
   versions.current[key] = (versions.current[key] || 0) + 1;
   return versions.current[key];
@@ -235,6 +242,7 @@ const nextRequestVersion = (versions, key) => {
 
 const isCurrentRequest = (versions, key, version) => versions.current[key] === version;
 
+// Bảng tin thông báo cá nhân/ghim tạm thời của giáo viên được lưu thêm trên localStorage theo từng lớp
 const getStoredAnnouncements = (classroomId) => {
   if (!classroomId) return [];
   try {
@@ -268,6 +276,7 @@ const getStoredThemeId = (classroomId) => {
 const ClassroomsPage = () => {
   const { user, isTeacher } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  // Lưu bộ đếm version của các API bất đồng bộ theo key để chặn ghi đè dữ liệu khi chuyển lớp nhanh
   const requestVersions = useRef({});
   const [classrooms, setClassrooms] = useState([]);
   const [selectedClass, setSelectedClass] = useState(null);
@@ -373,6 +382,7 @@ const ClassroomsPage = () => {
   const pdfSubmitInputRef = useRef(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
 
+  // Ghép key theo lớp/bộ lọc hiện tại: nếu state.key !== requestKey thì UI coi như đang loading và không hiển thị dữ liệu của lớp trước đó
   const membersRequestKey = `${selectedClass?.id || ''}/${filterStatus}/${isTeacher}`;
   const members = useMemo(
     () => (isTeacher && membersState.key === membersRequestKey ? membersState.items : []),
@@ -416,6 +426,7 @@ const ClassroomsPage = () => {
     [selectedClass?.bannerUrl]
   );
 
+  // Tải danh sách lớp của người dùng (lớp do GV tạo hoặc lớp học viên đã xin vào/được duyệt)
   const loadClassrooms = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -517,6 +528,7 @@ const ClassroomsPage = () => {
     loadClassrooms();
   }, [loadClassrooms]);
 
+  // Đọc ?joinCode=... từ link mời qua Gmail: tự điền mã 8 ký tự và mở sẵn hộp thoại tham gia lớp cho học viên
   useEffect(() => {
     const codeFromUrl = (searchParams.get('joinCode') || '').trim().toUpperCase();
     if (codeFromUrl && !isTeacher) {
@@ -533,6 +545,7 @@ const ClassroomsPage = () => {
     return () => window.clearInterval(timer);
   }, []);
 
+  // Khi đổi sang lớp khác: nạp lại thông báo/màu giao diện và tự mở tab Chờ duyệt nếu lớp đang có học viên chờ duyệt
   useEffect(() => {
     if (selectedClass?.id) {
       setAnnouncements(getStoredAnnouncements(selectedClass.id));
@@ -626,7 +639,7 @@ const ClassroomsPage = () => {
       .slice(0, 3);
   }, [assignments, clockNow]);
 
-  // Unified Stream Feed combining Announcements + Assignments + Materials
+  // Gộp 3 nguồn (Thông báo ghim/lớp + Bài tập mới + Tài liệu PDF mới) thành dòng thời gian Bảng tin, ưu tiên bài ghim lên đầu
   const unifiedStreamItems = useMemo(() => {
     const annItems = announcements.map((ann) => ({
       id: `ann-${ann.id}`,
@@ -821,6 +834,7 @@ const ClassroomsPage = () => {
     openCustomizeModal();
   };
 
+  // Chuyển lớp đang xem: hỏi xác nhận nếu giáo viên đang nhập dở form bài tập để tránh mất dữ liệu nháp, sau đó reset toàn bộ form
   const handleSelectClassroom = (classroom, targetTab = 'STREAM') => {
     if (classroom.id === selectedClass?.id) {
       setViewMode('CLASS_DETAIL');
@@ -959,6 +973,7 @@ const ClassroomsPage = () => {
     }
   };
 
+  // Xử lý tách nhiều địa chỉ email hợp lệ từ ô nhập liệu hoặc clipboard khi giáo viên mời học viên qua Gmail
   const parseEmailsFromRaw = (rawText) => {
     if (!rawText) return [];
     const emailRegex = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -1082,6 +1097,7 @@ const ClassroomsPage = () => {
     }
   };
 
+  // Đóng trình xem PDF và giải phóng Blob URL cũ khỏi bộ nhớ trình duyệt (revokeObjectURL) để tránh rò rỉ memory
   const closePreviewModal = useCallback(() => {
     setPreviewModal((current) => {
       if (current.blobUrl) {
@@ -1103,6 +1119,8 @@ const ClassroomsPage = () => {
     });
   }, []);
 
+  // Xem trước tài liệu PDF: ưu tiên tải byte PDF qua API có JWT rồi tạo Blob URL nhúng iframe;
+  // chỉ fallback sang Google Docs Viewer (dùng signed URL) nếu trình duyệt/endpoint trực tiếp không khả dụng.
   const handlePreviewMaterial = async (material) => {
     if (!selectedClass || !material?.downloadable) return;
     setError('');
@@ -1126,34 +1144,31 @@ const ClassroomsPage = () => {
     });
 
     try {
-      const [blobResult, linkResult] = await Promise.allSettled([
-        classroomService.getMaterialPreviewBlob(selectedClass.id, material.id),
-        classroomService.getMaterialPreviewLink(selectedClass.id, material.id),
-      ]);
-
       let nextBlobUrl = '';
-      if (blobResult.status === 'fulfilled' && blobResult.value) {
-        const pdfBlob = new Blob([blobResult.value], { type: 'application/pdf' });
-        nextBlobUrl = window.URL.createObjectURL(pdfBlob);
+      try {
+        const previewBlob = await classroomService.getMaterialPreviewBlob(selectedClass.id, material.id);
+        if (previewBlob) {
+          const pdfBlob = new Blob([previewBlob], { type: 'application/pdf' });
+          nextBlobUrl = window.URL.createObjectURL(pdfBlob);
+        }
+      } catch {
+        // Fall through to the signed-link viewer only when direct preview is unavailable.
       }
 
       let nextGoogleViewerUrl = '';
-      if (
-        linkResult.status === 'fulfilled' &&
-        linkResult.value?.code === 1000 &&
-        linkResult.value?.data?.url
-      ) {
-        nextGoogleViewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(
-          linkResult.value.data.url
-        )}&embedded=true`;
-      } else {
-        const fallbackLink = await classroomService.getMaterialDownloadLink(
-          selectedClass.id,
-          material.id
-        );
-        if (fallbackLink?.code === 1000 && fallbackLink?.data?.url) {
+      if (!nextBlobUrl) {
+        let previewLink = null;
+        try {
+          previewLink = await classroomService.getMaterialPreviewLink(selectedClass.id, material.id);
+        } catch {
+          // Try the same signed download endpoint as a final preview fallback.
+        }
+        if (previewLink?.code !== 1000 || !previewLink?.data?.url) {
+          previewLink = await classroomService.getMaterialDownloadLink(selectedClass.id, material.id);
+        }
+        if (previewLink?.code === 1000 && previewLink?.data?.url) {
           nextGoogleViewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(
-            fallbackLink.data.url
+            previewLink.data.url
           )}&embedded=true`;
         }
       }
@@ -1248,6 +1263,7 @@ const ClassroomsPage = () => {
     if (assignmentPdfInputRef.current) assignmentPdfInputRef.current.value = '';
   };
 
+  // Lưu bài tập mới hoặc cập nhật bài tập: hỗ trợ 2 loại TEST (chọn đề TOEIC) hoặc PDF (upload tệp mới gắn cờ assignmentAttachment=true hoặc chọn tài liệu có sẵn)
   const handleSaveAssignment = async (event) => {
     event.preventDefault();
     if (!selectedClass || !assignmentForm.deadline) return;
@@ -1366,6 +1382,7 @@ const ClassroomsPage = () => {
     }
   };
 
+  // Học viên xem trước bài nộp PDF của mình hoặc giáo viên xem trước bài nộp PDF của học viên (Blob URL + revoke cleanup giống tài liệu)
   const handlePreviewPdfSubmission = async ({ id, title, originalFileName, sizeBytes }) => {
     if (!id) return;
     setError('');
@@ -1397,26 +1414,25 @@ const ClassroomsPage = () => {
     });
 
     try {
-      const [blobResult, linkResult] = await Promise.allSettled([
-        classroomService.getPdfSubmissionPreviewBlob(id),
-        classroomService.getPdfSubmissionPreviewLink(id),
-      ]);
-
       let nextBlobUrl = '';
-      if (blobResult.status === 'fulfilled' && blobResult.value) {
-        const pdfBlob = new Blob([blobResult.value], { type: 'application/pdf' });
-        nextBlobUrl = window.URL.createObjectURL(pdfBlob);
+      try {
+        const previewBlob = await classroomService.getPdfSubmissionPreviewBlob(id);
+        if (previewBlob) {
+          const pdfBlob = new Blob([previewBlob], { type: 'application/pdf' });
+          nextBlobUrl = window.URL.createObjectURL(pdfBlob);
+        }
+      } catch {
+        // Fall through to the signed-link viewer only when direct preview is unavailable.
       }
 
       let nextGoogleViewerUrl = '';
-      if (
-        linkResult.status === 'fulfilled' &&
-        linkResult.value?.code === 1000 &&
-        linkResult.value?.data?.url
-      ) {
-        nextGoogleViewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(
-          linkResult.value.data.url
-        )}&embedded=true`;
+      if (!nextBlobUrl) {
+        const previewLink = await classroomService.getPdfSubmissionPreviewLink(id);
+        if (previewLink?.code === 1000 && previewLink?.data?.url) {
+          nextGoogleViewerUrl = `https://docs.google.com/gview?url=${encodeURIComponent(
+            previewLink.data.url
+          )}&embedded=true`;
+        }
       }
 
       if (!nextBlobUrl && !nextGoogleViewerUrl) {
@@ -1522,6 +1538,7 @@ const ClassroomsPage = () => {
     }
   };
 
+  // Giáo viên lưu điểm (0–990, tùy chọn) và nhận xét cho bài nộp dạng PDF, sau đó tải lại danh sách bài nộp
   const savePdfFeedback = async (submission) => {
     if (!submission.pdfSubmissionId) return;
     const comment = feedbackDrafts[submission.pdfSubmissionId] ?? submission.teacherComment ?? '';
@@ -1581,6 +1598,7 @@ const ClassroomsPage = () => {
     }
   };
 
+  // Khi giáo viên mở "Studio đề riêng của lớp", render nhúng lại TestManagementPage với classroomScope để dùng toàn bộ trình soạn thảo 7 Part
   if (studioOpen && selectedClass && isTeacher) {
     return (
       <div className="classrooms-page min-h-screen bg-white px-4 py-6 sm:px-6">
@@ -2115,7 +2133,7 @@ const ClassroomsPage = () => {
             /* SELECTED CLASSROOM DETAIL VIEW */
             <div className="mx-auto max-w-5xl">
               {/* =========================================================
-                  TAB 1: BẢNG TIN (STREAM) — GOOGLE CLASSROOM STYLE
+                  TAB 1: BẢNG TIN (STREAM) — Banner lớp, Mã lớp, Sắp đến hạn và Luồng tin gộp
               ========================================================= */}
               {activeTab === 'STREAM' && (
                 <div>
@@ -2835,7 +2853,7 @@ const ClassroomsPage = () => {
               )}
 
               {/* =========================================================
-                  TAB 2: BÀI TẬP TRÊN LỚP (CLASSWORK)
+                  TAB 2: BÀI TẬP TRÊN LỚP (CLASSWORK) — Giao bài Đề TOEIC/PDF, Tài liệu PDF và Đề riêng
               ========================================================= */}
               {activeTab === 'CLASSWORK' && (
                 <div>
@@ -3684,7 +3702,7 @@ const ClassroomsPage = () => {
               )}
 
               {/* =========================================================
-                  TAB 3: MỌI NGƯỜI (PEOPLE) — GOOGLE CLASSROOM ROSTER
+                  TAB 3: MỌI NGƯỜI (PEOPLE) — Danh sách giáo viên, học viên theo trạng thái và mời qua Gmail
               ========================================================= */}
               {activeTab === 'PEOPLE' && (
                 <div className="mx-auto max-w-3xl space-y-10 py-2">
@@ -3919,7 +3937,7 @@ const ClassroomsPage = () => {
               )}
 
               {/* =========================================================
-                  TAB 4: ĐIỂM (GRADES) — TEACHER & STUDENT GRADEBOOK
+                  TAB 4: ĐIỂM (GRADES) — Sổ điểm chấm bài/nhận xét của GV và bảng điểm cá nhân của học viên
               ========================================================= */}
               {activeTab === 'GRADES' && (
                 <div>
@@ -4613,7 +4631,7 @@ const ClassroomsPage = () => {
       )}
 
       {/* =========================================================
-          MODAL 4: GOOGLE CLASSROOM PDF PREVIEWER MODAL
+          MODAL 4: TRÌNH XEM TRƯỚC PDF (Ưu tiên Blob URL trực tiếp, fallback sang Google Viewer)
       ========================================================= */}
       {previewModal.open && (
         <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/90 backdrop-blur-xs">
@@ -4749,7 +4767,7 @@ const ClassroomsPage = () => {
       )}
 
       {/* =========================================================
-          MODAL 5: GOOGLE CLASSROOM BULK GMAIL INVITATION MODAL ("👤+ Mời học viên")
+          MODAL 5: MỜI HÀNG LOẠT HỌC VIÊN QUA GMAIL (Tách chip email + tự duyệt tài khoản có sẵn)
       ========================================================= */}
       {inviteModalOpen && selectedClass && isTeacher && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
@@ -5114,7 +5132,7 @@ const ClassroomsPage = () => {
       })()}
 
       {/* =========================================================
-          MODAL 7: STUDENT PDF ASSIGNMENT SUBMISSION MODAL
+          MODAL 7: HỌC VIÊN NỘP / NỘP LẠI BÀI TẬP PDF (Kèm ghi chú và giới hạn 10 MiB)
       ========================================================= */}
       {pdfSubmitModal.open && pdfSubmitModal.assignment && !isTeacher && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">

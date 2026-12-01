@@ -10,26 +10,31 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
 
+/**
+ * Truy vấn tài khoản người dùng (User), phục vụ đăng nhập/xác thực JWT, hồ sơ cá nhân và quản trị user của Admin.
+ */
 @Repository
-//Sử dụng để các biến ở service sử dụng @RequiredArgsConstructor
-// Có thể được tiêm tự động vào IoC, chuyển các lỗi db về lỗi spring thuần
 public interface UserRepository extends BaseRepository<User, String> {
 
+    // Nạp sẵn role cùng user khi đăng nhập bằng email (không phân biệt hoa/thường và bỏ khoảng trắng thừa).
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.role WHERE LOWER(TRIM(u.userEmail)) = LOWER(TRIM(:email))")
     Optional<User> findByUserEmailWithRole(@Param("email") String email);
 
+    // Nạp sẵn role cùng user khi đăng nhập bằng tài khoản Google OAuth2 (googleSub).
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.role WHERE u.googleSub = :googleSub")
     Optional<User> findByGoogleSubWithRole(@Param("googleSub") String googleSub);
 
+    // Nạp sẵn role cùng user khi đăng nhập hoặc tra cứu theo số điện thoại.
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.role WHERE TRIM(u.userNumberphone) = TRIM(:numberPhone)")
     Optional<User> findByUserNumberPhoneWithRole(@Param("numberPhone") String numberPhone);
 
+    // Lấy thông tin user kèm role theo id (dùng trong JwtAuthenticationFilter và các service cần kiểm tra quyền).
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.role WHERE u.id = :id")
     Optional<User> findByIdWithRole(@Param("id") String id);
 
-    // Keep this as an explicit row lock: Hibernate's generated "FOR UPDATE OF alias"
-    // is not accepted by MariaDB, which is used by local development environments.
-    // Callers run inside a service transaction; role remains lazily loadable as needed.
+    // Khóa dòng user khi thực hiện thay đổi nhạy cảm (khóa/mở khóa tài khoản, đổi mật khẩu, nâng vai trò giáo viên, tăng authVersion).
+    // Dùng native SQL SELECT ... FOR UPDATE vì Hibernate 7.4 sinh "FOR UPDATE OF alias" gây lỗi cú pháp trên MariaDB;
+    // hàm chạy trong transaction của service nên role vẫn có thể lazy-load khi cần.
     @Query(value = "SELECT u.* FROM `user` u WHERE u.id = :id FOR UPDATE", nativeQuery = true)
     Optional<User> findByIdWithRoleForUpdate(@Param("id") String id);
 
@@ -42,9 +47,12 @@ public interface UserRepository extends BaseRepository<User, String> {
 
     java.util.List<User> findByRole_RoleNameAndIsLockedFalse(String roleName);
 
-    // Phục vụ Admin xem danh sách User có tìm kiếm, trong danh sách sẽ có vai trò,
+    // Phục vụ Admin xem danh sách người dùng có phân trang và tìm kiếm theo tên, email hoặc số điện thoại
+    // (khi keyword null hoặc rỗng thì điều kiện đầu trả về true để lấy toàn bộ danh sách).
+    // Do câu chính dùng JOIN FETCH u.role, Hibernate không tự sinh được câu COUNT hợp lệ từ FETCH JOIN
+    // nên bắt buộc phải tách riêng countQuery không có FETCH để phân trang chạy đúng.
     @Query(value = "SELECT u FROM User u JOIN FETCH u.role WHERE " +
-            "(:keyword IS NULL OR :keyword = '' OR " + //Nếu mà không gõ gì thì trả về true, where được bỏ ra, lấy hết user
+            "(:keyword IS NULL OR :keyword = '' OR " +
             "LOWER(u.userName) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
             "LOWER(u.userEmail) LIKE LOWER(CONCAT('%', :keyword, '%')) OR " +
             "u.userNumberphone LIKE CONCAT('%', :keyword, '%'))",

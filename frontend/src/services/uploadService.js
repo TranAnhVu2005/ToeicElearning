@@ -1,3 +1,7 @@
+/*
+ * Service upload file media (audio, ảnh câu hỏi/bìa đề thi, avatar) lên backend (/api/media/upload).
+ * Backend chịu trách nhiệm kiểm tra file thật và đẩy lên Cloudinary, sau đó trả về URL/metadata.
+ */
 import apiClient from '../api/apiClient';
 
 /**
@@ -7,7 +11,8 @@ import apiClient from '../api/apiClient';
  * @param {File} file - File nhị phân từ input máy tính
  * @param {string} testTitle - Tiêu đề bài thi để tự động gom nhóm thư mục
  * @param {'audio' | 'image' | 'cover'} type - Phân loại tệp tin
- * @returns {Promise<string>} - Đường link URL hoàn chỉnh của file trên Cloudinary
+ * @param {boolean} privateExamMedia - Đánh dấu media thuộc đề VIP/riêng tư để backend lưu/ký truy cập phù hợp
+ * @returns {Promise<{url: string}>} - Object dữ liệu file do backend trả về (chứa url trên Cloudinary)
  */
 export const uploadMediaFile = async (file, testTitle = 'general', type = 'audio', privateExamMedia = false) => {
   if (!file) {
@@ -30,6 +35,7 @@ export const uploadMediaFile = async (file, testTitle = 'general', type = 'audio
   formData.append('file', file);
   formData.append('folder', folder);
   if (privateExamMedia) formData.append('privateExamMedia', 'true');
+  // apiClient sẽ tự gỡ Content-Type JSON để trình duyệt gắn multipart boundary
   const response = await apiClient.post('/media/upload', formData);
 
   if (response.data && response.data.code === 1000 && response.data.data?.url) {

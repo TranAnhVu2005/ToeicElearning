@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.notification.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.dto.PageResponse;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException;
@@ -23,9 +24,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Service xử lý toàn bộ nghiệp vụ thông báo in-app: vừa phục vụ NotificationController cho người dùng
+ * xem/đọc/xóa thông báo, vừa cung cấp hàm phát thông báo dùng chung cho các module exam, classroom, payment, teacher.
+ */
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
+    // Gom nhóm các mã type chi tiết thành 5 danh mục lọc (cộng với ALL trên UI là 6 danh mục).
     private static final Map<String, Set<String>> CATEGORY_TYPES = Map.of(
             "EXAM", Set.of("EXAM_RESULT", "EXAM"),
             "CLASSROOM", Set.of("CLASSROOM", "CLASSROOM_JOIN_REQUEST", "CLASSROOM_MEMBER_APPROVED", "CLASSROOM_MEMBER_STATUS", "CLASSROOM_MATERIAL"),
@@ -37,6 +43,10 @@ public class NotificationService {
     private final UserNotificationRepository notificationRepository;
     private final UserRepository userRepository;
 
+    /**
+     * Lấy trang thông báo của user, sắp xếp mới nhất trước (thêm id giảm dần để ổn định thứ tự khi trùng giây).
+     * Khi category = "ALL" sẽ lấy tất cả; ngược lại ánh xạ sang tập type tương ứng của danh mục đó.
+     */
     @Transactional
     public PageResponse<NotificationResponse> getMine(User currentUser, boolean unreadOnly, String category, int page, int size) {
         if (page < 1 || page > 10_000 || size < 1 || size > 50) {
@@ -60,16 +70,19 @@ public class NotificationService {
         return PageResponse.of(notifications.map(this::toResponse));
     }
 
+    /** Đếm số thông báo chưa đọc của user hiện tại. */
     @Transactional
     public long countUnread(User currentUser) {
         return notificationRepository.countByUser_IdAndIsReadFalse(currentUser.getId());
     }
 
+    /** Đếm tổng số thông báo trong hộp thư của user hiện tại. */
     @Transactional
     public long countTotal(User currentUser) {
         return notificationRepository.countByUser_Id(currentUser.getId());
     }
 
+    /** Đánh dấu 1 thông báo là đã đọc; kiểm tra đúng user_id để tránh sửa nhầm thông báo của người khác. */
     @Transactional
     public void markRead(User currentUser, String notificationId) {
         Notification notification = notificationRepository.findByIdAndUser_Id(notificationId, currentUser.getId())
@@ -80,11 +93,13 @@ public class NotificationService {
         }
     }
 
+    /** Đánh dấu tất cả thông báo chưa đọc của user thành đã đọc bằng một câu bulk update. */
     @Transactional
     public int markAllRead(User currentUser) {
         return notificationRepository.markAllReadByUserId(currentUser.getId());
     }
 
+    /** Xóa 1 thông báo của user; ném RESOURCE_NOT_FOUND nếu không tồn tại hoặc không thuộc quyền sở hữu. */
     @Transactional
     public void deleteNotification(User currentUser, String notificationId) {
         int deleted = notificationRepository.deleteByIdAndUserId(notificationId, currentUser.getId());
@@ -93,11 +108,13 @@ public class NotificationService {
         }
     }
 
+    /** Xóa hàng loạt toàn bộ thông báo đã đọc của user hiện tại. */
     @Transactional
     public int deleteReadNotifications(User currentUser) {
         return notificationRepository.deleteReadByUserId(currentUser.getId());
     }
 
+    /** Tạo và lưu một thông báo in-app cho một người nhận cụ thể. */
     @Transactional
     public void createNotification(User recipient, String title, String content, String type, String link) {
         if (recipient == null || recipient.getId() == null) return;
@@ -111,6 +128,7 @@ public class NotificationService {
                 .build());
     }
 
+    /** Tạo hàng loạt thông báo cùng nội dung cho nhiều người nhận (ví dụ toàn bộ học viên trong lớp) bằng saveAll. */
     @Transactional
     public void createNotifications(Collection<User> recipients, String title, String content, String type, String link) {
         if (recipients == null || recipients.isEmpty()) return;
@@ -131,12 +149,17 @@ public class NotificationService {
         }
     }
 
+    /** Gửi thông báo tới toàn bộ tài khoản ROLE_ADMIN đang hoạt động (không bị khóa). */
     @Transactional
     public void notifyAllAdmins(String title, String content, String type, String link) {
         List<User> admins = userRepository.findByRole_RoleNameAndIsLockedFalse("ROLE_ADMIN");
         createNotifications(admins, title, content, type, link);
     }
 
+    /**
+     * Suy ra danh mục hiển thị (EXAM, CLASSROOM, ASSIGNMENT, PAYMENT, SYSTEM) từ mã type của thông báo.
+     * Nếu type mới chưa có trong bảng ánh xạ tĩnh thì fallback kiểm tra theo tiền tố/từ khóa.
+     */
     public static String resolveCategory(String type) {
         if (type == null || type.isBlank()) return "SYSTEM";
         String upper = type.trim().toUpperCase(Locale.ROOT);

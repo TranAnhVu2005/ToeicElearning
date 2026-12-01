@@ -47,6 +47,11 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+/**
+ * Service quản lý bài tập lớp học hỗ trợ cả 2 loại: Đề thi TOEIC (testId) và Tệp bài tập PDF (materialId).
+ * Phối hợp với ClassRoomController, ExamServiceImpl (gắn submission khi nộp đề thi),
+ * CloudinaryService (lưu/xem/dọn PDF bài nộp) và ClassroomEmailService (báo bài tập mới/đổi hạn nộp).
+ */
 @Service
 @RequiredArgsConstructor
 public class AssignmentService {
@@ -72,6 +77,10 @@ public class AssignmentService {
     @Autowired
     private EntityManager entityManager;
 
+    /**
+     * Giáo viên tạo bài tập mới (bắt buộc chọn đề thi TOEIC hoặc đính kèm tệp PDF).
+     * Sau khi lưu sẽ gửi thông báo in-app và email HTML tới toàn bộ học viên APPROVED trong lớp.
+     */
     @Transactional
     public AssignmentResponse create(User teacher, String classroomId, AssignmentRequest request) {
         Classroom classroom = requireOwnedClassroom(teacher, classroomId);
@@ -105,6 +114,10 @@ public class AssignmentService {
         return toResponse(saved, null, null, false);
     }
 
+    /**
+     * Lấy danh sách bài tập đang mở của lớp:
+     * giáo viên thấy danh sách chung, còn học viên APPROVED được gắn kèm tiến độ/điểm/bài nộp gần nhất của chính mình.
+     */
     @Transactional
     public List<AssignmentResponse> getClassAssignments(User currentUser, String classroomId) {
         Classroom classroom;
@@ -132,6 +145,10 @@ public class AssignmentService {
                 }).toList();
     }
 
+    /**
+     * Cập nhật bài tập dưới khóa FOR UPDATE; chặn đổi sang đề thi khác nếu đã có học viên nộp TestResult hoặc nộp PDF.
+     * Nếu hạn nộp (deadline) thay đổi, gửi thông báo in-app và email cập nhật tới học viên trong lớp.
+     */
     @Transactional
     public AssignmentResponse update(User teacher, String assignmentId, AssignmentRequest request) {
         Assignment assignment = requireOwnedAssignmentForUpdate(teacher, assignmentId);
@@ -177,6 +194,12 @@ public class AssignmentService {
         return toResponse(saved, null, null, false);
     }
 
+    /**
+     * Xóa vĩnh viễn bài tập khỏi lớp nhưng vẫn bảo toàn lịch sử làm bài thi của học viên:
+     * - Gỡ liên kết assignment trên test_result và exam_session (không xóa kết quả thi).
+     * - Xóa toàn bộ assignment_submission của bài tập và tài liệu đính kèm riêng (assignmentAttachment=true) nếu không còn bài tập khác tham chiếu.
+     * - Cuối cùng dọn sạch toàn bộ tệp PDF liên quan (đề PDF đính kèm + bài nộp PDF học viên) trên Cloudinary.
+     */
     @Transactional
     public void archive(User teacher, String assignmentId) {
         Assignment assignment = requireOwnedAssignmentForUpdate(teacher, assignmentId);
@@ -219,6 +242,10 @@ public class AssignmentService {
                 "deleted=true; cleanedPdfCount=" + cloudinaryPublicIdsToDelete.size());
     }
 
+    /**
+     * Lấy bảng tổng hợp bài nộp của toàn bộ học viên APPROVED trong lớp (phân nhánh theo bài tập PDF hoặc Đề thi),
+     * hỗ trợ sắp xếp theo tên học viên hoặc điểm số.
+     */
     @Transactional
     public List<AssignmentSubmissionResponse> getSubmissions(User teacher, String assignmentId,
                                                                String sortBy, String direction) {
@@ -267,6 +294,10 @@ public class AssignmentService {
         return rows;
     }
 
+    /**
+     * Tính số liệu thống kê cho bài tập (sĩ số, đã nộp, nộp trễ, quá hạn, chưa nộp, đã chấm và điểm trung bình).
+     * Với bài tập Đề thi, điểm trung bình lấy qua truy vấn aggregate summarizeReviewedScores (chỉ tính bài đã nhận xét và có điểm).
+     */
     @Transactional
     public AssignmentSummaryResponse getSummary(User teacher, String assignmentId) {
         Assignment assignment = requireOwnedAssignment(teacher, assignmentId);
@@ -313,14 +344,19 @@ public class AssignmentService {
                 .build();
     }
 
+    /**
+     * Được ExamServiceImpl gọi khi học viên nộp bài thi có gắn assignmentId.
+     * Khóa dòng assignment bằng FOR UPDATE và refresh lại entity để chắc chắn lấy đúng deadline/latePolicy mới nhất vừa commit,
+     * đồng thời khóa membership APPROVED và từ chối nếu quá hạn với chính sách REJECT_AFTER_DEADLINE.
+     */
     @Transactional
     public TestResult attachSubmission(User student, String assignmentId, String testId,
                                      TestResult result, LocalDateTime submittedAt) {
         requireRole(student, ROLE_USER);
         Assignment assignment = assignmentRepository.findByIdForUpdate(assignmentId)
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
-        // The assignment may already be managed from session validation earlier in this transaction.
-        // Refresh after acquiring the native FOR UPDATE row lock so deadline and late policy use the latest committed values.
+        // Assignment có thể đã nằm trong Persistence Context từ bước kiểm tra session trước đó trong cùng transaction;
+        // gọi refresh sau khi khóa FOR UPDATE để đọc đúng deadline và latePolicy mới nhất vừa commit.
         entityManager.refresh(assignment);
         if (!Boolean.TRUE.equals(assignment.getIsActive())
                 || assignment.getTest() == null || assignment.getTest().getStatus() != TestStatus.PUBLISHED
@@ -346,6 +382,7 @@ public class AssignmentService {
         return result;
     }
 
+    /** Giáo viên gửi/cập nhật nhận xét cho bài làm Đề thi TOEIC của học viên và tạo thông báo in-app. */
     @Transactional
     public String addFeedback(User teacher, String resultId, String comment) {
         TestResult result = testResultRepository.findById(resultId)
@@ -379,6 +416,13 @@ public class AssignmentService {
         return resultId;
     }
 
+    /**
+     * Học viên nộp hoặc nộp lại bài tập dạng PDF theo luồng 2 pha với TransactionTemplate:
+     * 1) Kiểm tra nhanh bài tập mở, tư cách thành viên APPROVED và hạn nộp mà KHÔNG giữ khóa FOR UPDATE khi upload mạng.
+     * 2) Đẩy tệp PDF private lên Cloudinary.
+     * 3) Khóa FOR UPDATE bài tập + thành viên, lưu AssignmentSubmission mới, xóa các bản nộp cũ trong DB,
+     *    gửi thông báo cho giáo viên rồi dọn các tệp PDF cũ trên Cloudinary (hoặc dọn tệp mới nếu giao dịch DB lỗi).
+     */
     public AssignmentResponse submitPdfAssignment(User student, String assignmentId, MultipartFile file, String note) {
         requireRole(student, ROLE_USER);
         String normalizedNote = normalizeText(note);
@@ -386,7 +430,7 @@ public class AssignmentService {
             throw new AppException(ErrorCode.VALIDATION_ERROR);
         }
 
-        // Pre-validate without holding a DB FOR UPDATE lock during Cloudinary network upload.
+        // Kiểm tra điều kiện sơ bộ trước khi upload mạng để không giữ khóa FOR UPDATE trong lúc đẩy file lên Cloudinary.
         String verifiedClassroomId = transactionTemplate.execute(status -> {
             Assignment assignment = assignmentRepository.findById(assignmentId)
                     .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
@@ -493,6 +537,7 @@ public class AssignmentService {
         }
     }
 
+    /** Tạo link tải private raw ký hạn 5 phút cho bài nộp PDF (chỉ giáo viên chủ lớp hoặc chính học viên đã nộp). */
     @Transactional
     public MaterialDownloadResponse createPdfSubmissionDownloadLink(
             User currentUser, String submissionId, boolean attachment) {
@@ -505,6 +550,10 @@ public class AssignmentService {
         return new MaterialDownloadResponse(download.url(), Instant.ofEpochSecond(download.expiresAt()));
     }
 
+    /**
+     * Tải byte PDF của bài nộp về backend để stream xem trước trực tiếp,
+     * có kiểm tra scheme HTTPS và host Cloudinary hợp lệ tránh SSRF.
+     */
     @Transactional
     public MaterialService.MaterialPreviewContent loadPdfSubmissionPreviewContent(
             User currentUser, String submissionId) {
@@ -544,6 +593,7 @@ public class AssignmentService {
         }
     }
 
+    /** Giáo viên chấm điểm (0–990, tùy chọn) và gửi nhận xét cho bài nộp PDF; báo notification nếu có thay đổi. */
     @Transactional
     public String gradePdfSubmission(User teacher, String submissionId, Integer score, String comment) {
         AssignmentSubmission submission = assignmentSubmissionRepository.findById(submissionId)

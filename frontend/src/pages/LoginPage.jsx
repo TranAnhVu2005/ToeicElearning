@@ -1,3 +1,9 @@
+/**
+ * Trang Đăng nhập (route "/login"):
+ * xử lý đăng nhập bằng Email/SĐT + mật khẩu hoặc Google OAuth qua AuthContext,
+ * đọc query string để hiển thị lý do bị đăng xuất (khóa tài khoản, đổi/tạo mật khẩu)
+ * và điều hướng người dùng theo đúng vai trò sau khi xác thực.
+ */
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
@@ -11,6 +17,7 @@ const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [formData, setFormData] = useState({ emailOrPhone: '', userPassword: '' });
+  // Đọc cờ trạng thái từ URL khi bị AuthContext/ProfilePage đẩy về trang đăng nhập
   const [errorMsg, setErrorMsg] = useState(() => {
     const params = new URLSearchParams(location.search);
     if (params.get('locked') === 'true') {
@@ -27,6 +34,7 @@ const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   const { login, loginWithGoogle } = useAuth();
+  // Nếu bị route bảo vệ chuyển hướng sang /login thì giữ lại đường dẫn cũ để quay về sau khi đăng nhập
   const redirectPath = location.state?.from?.pathname || '/';
 
   const handleChange = (event) => {
@@ -35,6 +43,7 @@ const LoginPage = () => {
     if (errorMsg) setErrorMsg('');
   };
 
+  // Phân luồng trang đích theo vai trò: Admin -> Dashboard, Teacher -> Lớp học, User -> trang trước đó hoặc trang chủ
   const handleRoleRedirect = (loggedUser) => {
     const roleStr = loggedUser.role || loggedUser.roleName || loggedUser.role?.roleName;
     if (roleStr === 'ROLE_ADMIN') {
@@ -46,6 +55,7 @@ const LoginPage = () => {
     }
   };
 
+  // Đăng nhập truyền thống: gọi AuthContext.login() -> POST /api/auth/login
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (!formData.emailOrPhone.trim() || !formData.userPassword) {
@@ -60,6 +70,7 @@ const LoginPage = () => {
       handleRoleRedirect(loggedUser);
     } catch (err) {
       const data = err.response?.data;
+      // Mã 2009 hoặc HTTP 403 là tài khoản bị Admin khóa
       const isLocked = Number(data?.code) === 2009 || err.response?.status === 403;
       const msg = data?.message || (isLocked ? 'Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên' : null) || err.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại!';
       setErrorMsg(msg);
@@ -68,6 +79,7 @@ const LoginPage = () => {
     }
   };
 
+  // Đăng nhập Google: gửi Google ID token (credential) lên backend xác thực qua loginWithGoogle()
   const handleGoogleSuccess = async (credentialResponse) => {
     try {
       setIsLoading(true);

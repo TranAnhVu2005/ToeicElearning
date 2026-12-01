@@ -1,5 +1,6 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.module.payment.service;
 
+
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.dto.PageResponse;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.ErrorCode;
 import com.ctu_cit_nienLuanNganh.toeicLearning.common.enums.TeacherApplicationStatus;
@@ -30,6 +31,12 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 
+/**
+ * Service trung tâm xử lý kết quả thanh toán PayOS:
+ * - Tiếp nhận và xác minh webhook từ PayOS (idempotent với SELECT ... FOR UPDATE).
+ * - Chủ động gọi PayOS API đồng bộ trạng thái cho các đơn còn PENDING.
+ * - Cấp quyền mở khóa đề VIP (TestEntitlement) vĩnh viễn hoặc chuyển hồ sơ giáo viên sang PENDING_REVIEW.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -45,6 +52,12 @@ public class PayosPaymentService {
     private final TestEntitlementRepository entitlementRepository;
     private final AuditEventService auditEventService;
 
+    /**
+     * Xử lý webhook báo kết quả thanh toán từ PayOS; luôn xác minh chữ ký và số tiền phía server.
+     * - Khóa dòng giao dịch bằng SELECT ... FOR UPDATE để chống xử lý trùng khi PayOS gửi nhiều webhook song song.
+     * - Nếu không tìm thấy orderCode trong DB (ví dụ mã test 123 khi PayOS Dashboard bấm ping kiểm tra URL),
+     *   vẫn trả error=0 ("Webhook verified") để PayOS xác nhận webhook hợp lệ.
+     */
     @Transactional
     public WebhookResult processWebhook(Map<String, Object> payload) {
         if (payload == null || payload.isEmpty()) {
@@ -71,11 +84,12 @@ public class PayosPaymentService {
 
         PaymentTransaction payment = paymentRepository.findForUpdateByPayosOrderCode(txnRef).orElse(null);
         if (payment == null) {
-            // PayOS Dashboard sends a test webhook with dummy orderCode (e.g., 123) when verifying the webhook URL.
+            // PayOS Dashboard thường gửi webhook thử với orderCode mẫu (ví dụ 123) để xác minh Webhook URL.
             log.info("PayOS webhook verified for non-local orderCode={} (webhook verification ping)", txnRef);
             return new WebhookResult(0, "Webhook verified", null);
         }
 
+        // Idempotent: nếu đơn đã SUCCESS từ webhook hoặc đồng bộ trước đó thì trả thành công luôn, không cấp quyền lại.
         if ("SUCCESS".equals(payment.getStatus())) {
             return new WebhookResult(0, "Confirm Success", null);
         }
@@ -119,6 +133,10 @@ public class PayosPaymentService {
         return new WebhookResult(0, "Confirm Success", null);
     }
 
+    /**
+     * Chủ động gọi PayOS API kiểm tra trạng thái thực tế của các giao dịch còn PENDING hoặc EXPIRED.
+     * Hữu ích khi người dùng vừa thanh toán xong và quay về trang kết quả nhưng webhook chưa kịp tới (hoặc đang chạy localhost).
+     */
     @Transactional
     public void syncPendingPaymentIfPossible(PaymentTransaction payment) {
         if (payment == null || "SUCCESS".equals(payment.getStatus())) {
@@ -163,6 +181,7 @@ public class PayosPaymentService {
         }
     }
 
+    // Đảm bảo giao dịch chỉ gắn đúng 1 loại sản phẩm (hồ sơ giáo viên khớp chủ sở hữu, hoặc đề VIP).
     private boolean hasValidProductAssociation(PaymentTransaction payment) {
         if (payment.getUser() == null) return false;
         if (TEACHER_APPLICATION.equals(payment.getProductType())) {
@@ -177,6 +196,7 @@ public class PayosPaymentService {
         return false;
     }
 
+    /** Trả trạng thái một giao dịch của chính người dùng (tự động đối chiếu với PayOS nếu còn PENDING). */
     @Transactional
     public PaymentStatusResponse getMyPayment(User user, String transactionReference) {
         PaymentTransaction payment = paymentRepository.findByPayosOrderCodeAndUser_Id(transactionReference, user.getId())
@@ -194,6 +214,7 @@ public class PayosPaymentService {
                 .build();
     }
 
+    /** Liệt kê lịch sử giao dịch PayOS phân trang của người dùng hiện tại, mới nhất xếp trước. */
     @Transactional
     public PageResponse<PaymentStatusResponse> listMyPayments(User user, int page, int size) {
         if (page < 1 || size < 1 || size > 50) throw new AppException(ErrorCode.VALIDATION_ERROR);
@@ -215,6 +236,11 @@ public class PayosPaymentService {
         return gatewayService.redirectAfterReturn(query);
     }
 
+    /**
+     * Xử lý hậu thanh toán khi giao dịch được xác nhận SUCCESS:
+     * - TEACHER_APPLICATION: đẩy hồ sơ sang PENDING_REVIEW (chưa cấp ROLE_TEACHER, chờ Admin duyệt) và báo Admin.
+     * - TEST_VIP: cấp bản ghi TestEntitlement mở khóa vĩnh viễn đề VIP nếu chưa có, ghi audit log và báo user.
+     */
     private void onSuccessfulPayment(PaymentTransaction payment) {
         if (TEACHER_APPLICATION.equals(payment.getProductType()) && payment.getTeacherApplication() != null) {
             TeacherApplication application = payment.getTeacherApplication();
@@ -275,6 +301,7 @@ public class PayosPaymentService {
         return trimmed.length() > maxLength ? trimmed.substring(0, maxLength) : trimmed;
     }
 
+    /** Định dạng JSON phản hồi webhook mà PayOS yêu cầu (error = 0 tương ứng success = true). */
     public record WebhookResult(int error, String message, Object data) {
         public boolean getSuccess() {
             return error == 0;

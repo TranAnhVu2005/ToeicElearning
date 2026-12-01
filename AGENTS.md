@@ -36,6 +36,7 @@ Khi tài liệu khác nhau: `AGENTS.md` quy định quy trình và nguyên tắc
 - Không tạo microservices, BFF, GraphQL, CQRS/event-driven platform, framework mới, tầng abstraction chung, hoặc di chuyển hàng loạt package chỉ vì tài liệu có nhắc đến như một lựa chọn. Chỉ đổi khi chủ dự án yêu cầu rõ.
 - Nếu yêu cầu bảo mật cần thay đổi đáng kể auth/session hoặc cách tổ chức hệ thống, trước tiên mô tả lựa chọn, ảnh hưởng tới code đã có và cách chuyển từng bước; không tự thực hiện đổi kiến trúc.
 - Trước khi thiết kế giải pháp, kiểm tra code của module đang sửa. Code/schema hiện tại là nguồn xác nhận cấu trúc thật; docs mô tả mục tiêu nghiệp vụ và không phải lý do để viết lại phần đã hoạt động.
+- Khi thêm hoặc chỉnh sửa mã nguồn, dùng comment tiếng Việt tự nhiên để giải thích trách nhiệm của lớp/hàm và lý do của bước nghiệp vụ khó thấy; tránh diễn giải lại từng câu lệnh hiển nhiên. Bản đồ luồng và danh mục file nằm tại `docs/CODE_READING_GUIDE.md`.
 
 ## Quy tắc bảo mật bắt buộc
 
@@ -92,6 +93,7 @@ Khi tài liệu khác nhau: `AGENTS.md` quy định quy trình và nguyên tắc
 - `docs/05_UI_UX_SPEC.md`: visual system và màn hình user/teacher/admin, Trợ lý AI Nuna, cá nhân hóa, quality queue, responsive/accessibility.
 - `docs/06_SECURITY_SPEC.md`: threat model, auth/session, authorization, API, upload, PayOS, privacy, vận hành và security acceptance checklist.
 - `docs/07_IMPLEMENTATION_STATUS.md`: bảng tổng hợp trạng thái hoàn thiện thực tế của từng phân hệ, migrations và kết quả build/lint gần nhất.
+- `docs/CODE_READING_GUIDE.md`: bản đồ từng file mã nguồn, cách lần theo các tầng và các luồng tiêu biểu để học/trình bày dự án.
 
 Khi áp dụng mọi tài liệu trên, phải tuân thủ mục “Giữ nguyên kiến trúc hiện tại”; đặc tả tính năng/bảo mật không tự cho phép thay framework, auth architecture hay cấu trúc ứng dụng.
 

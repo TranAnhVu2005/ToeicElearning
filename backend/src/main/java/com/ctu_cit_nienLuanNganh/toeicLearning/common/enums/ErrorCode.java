@@ -4,9 +4,15 @@ import lombok.Getter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 
+/**
+ * Bảng mã lỗi tập trung của toàn hệ thống.
+ * Các tầng service ném {@link com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.AppException}
+ * kèm enum này để {@link com.ctu_cit_nienLuanNganh.toeicLearning.common.exception.GlobalExceptionHandler}
+ * ánh xạ ra đúng HTTP status và mã số {@code code} trong {@code ApiResponse}.
+ */
 @Getter
 public enum ErrorCode {
-    // 1000 - 1999: Lỗi chung / Validation / Format
+    // 1000 - 1999: Lỗi chung / Validation / Định dạng request
     INVALID_KEY(1001, "Yêu cầu không hợp lệ", HttpStatus.BAD_REQUEST),
     VALIDATION_ERROR(1002, "Dữ liệu gửi lên không hợp lệ", HttpStatus.BAD_REQUEST),
     RESOURCE_NOT_FOUND(1003, "Không tìm thấy tài nguyên yêu cầu", HttpStatus.NOT_FOUND),
@@ -15,8 +21,7 @@ public enum ErrorCode {
     ROLE_NOT_FOUND(1006, "Cấu hình sai, chưa có vai trò là user tôi thiểu trong database", HttpStatus.BAD_REQUEST),
     PART_NOT_FOUND(1007, "Chọn part không đúng chuẩn hoặc không tồn tại part này trong format hiện tại của IIG", HttpStatus.BAD_REQUEST),
 
-
-    // 2000 - 2999: Lỗi Xác thực & Người dùng (Auth & User)
+    // 2000 - 2999: Lỗi Xác thực, Tài khoản, Thanh toán, Cấu hình lưu trữ
     UNAUTHENTICATED(2001, "Bạn chưa đăng nhập hoặc phiên đăng nhập đã hết hạn", HttpStatus.UNAUTHORIZED),
     UNAUTHORIZED(2002, "Bạn không có quyền truy cập chức năng này", HttpStatus.FORBIDDEN),
     USER_NOT_EXISTED(2003, "Người dùng không tồn tại", HttpStatus.NOT_FOUND),
@@ -35,9 +40,7 @@ public enum ErrorCode {
     AUTH_RATE_LIMITED(2016, "Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.", HttpStatus.TOO_MANY_REQUESTS),
     MEDIA_STORAGE_NOT_CONFIGURED(2017, "Dịch vụ lưu trữ tệp chưa được cấu hình đầy đủ. Vui lòng kiểm tra cấu hình Cloudinary của máy chủ.", HttpStatus.SERVICE_UNAVAILABLE),
 
-
-
-    // 3000 - 3999: Nghiệp vụ TOEIC (Làm bài, Câu hỏi, Đề thi)
+    // 3000 - 3999: Nghiệp vụ TOEIC, Media, Lớp học, Bình luận và Trợ lý AI
     TEST_NOT_FOUND(3001, "Không tìm thấy bài thi yêu cầu", HttpStatus.NOT_FOUND),
     QUESTION_NOT_FOUND(3002, "Không tìm thấy câu hỏi yêu cầu", HttpStatus.NOT_FOUND),
     FILE_NOT_FOUND(3003, "Không tìm thấy file", HttpStatus.NOT_FOUND),
@@ -53,13 +56,16 @@ public enum ErrorCode {
     AI_VOICE_INVALID_AUDIO(3017, "Tệp ghi âm không hợp lệ hoặc vượt quá dung lượng cho phép (tối đa 4 MB).", HttpStatus.BAD_REQUEST),
     AI_VOICE_UNAVAILABLE(3018, "Dịch vụ nghe hiểu giọng nói AI hiện không khả dụng. Vui lòng thử lại sau hoặc chuyển sang nhận diện nhanh / nhập chữ.", HttpStatus.SERVICE_UNAVAILABLE),
 
-
-    // Đặt vào trong enum ErrorCode.java
+    // 9999: Lỗi hệ thống chưa phân loại (fallback cuối cùng ở GlobalExceptionHandler)
     UNCATEGORIZED_EXCEPTION(9999, "Lỗi hệ thống không xác định", HttpStatus.INTERNAL_SERVER_ERROR);
 
+    // Mã lỗi nghiệp vụ trả trong trường code của ApiResponse
     private final int code;
+    // Thông báo lỗi tiếng Việt hiển thị cho người dùng
     private final String message;
+    // HTTP status tương ứng trả về cho client
     private final HttpStatusCode statusCode;
+
     ErrorCode(int code, String message, HttpStatusCode statusCode)
     {
         this.code = code;

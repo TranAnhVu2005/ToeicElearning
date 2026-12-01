@@ -7,6 +7,9 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+/**
+ * Payload tạo mới hoặc cập nhật nội dung bình luận trong tab Thảo luận của đề thi.
+ */
 @Data
 @Builder
 @NoArgsConstructor
@@ -17,4 +20,3 @@ public class CreateCommentRequest {
     @Size(max = 2000, message = "Bình luận tối đa 2000 ký tự")
     private String content;
 }
-

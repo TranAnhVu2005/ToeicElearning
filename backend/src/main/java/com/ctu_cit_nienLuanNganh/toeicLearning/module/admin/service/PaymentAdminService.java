@@ -18,6 +18,10 @@ import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Set;
 
+/**
+ * Service tra cứu và xem chi tiết giao dịch PayOS cho trang Quản trị giao dịch (/api/admin/payments).
+ * Kiểm tra chặt allowlist cho status, productType, sortBy và direction trước khi gọi repository.
+ */
 @Service
 @RequiredArgsConstructor
 public class PaymentAdminService {
@@ -26,6 +30,7 @@ public class PaymentAdminService {
     private static final Set<String> ALLOWED_SORT_FIELDS = Set.of("paymentDate", "amount", "status");
     private final PaymentTransactionRepository transactionRepository;
 
+    // Lọc & phân trang giao dịch cho Admin; validate mọi tham số lọc/sắp xếp theo allowlist
     @Transactional
     public PageResponse<PaymentTransactionResponseDTO> search(String status, LocalDateTime fromDate,
                                                                LocalDateTime toDate, String keyword,
@@ -57,6 +62,7 @@ public class PaymentAdminService {
         return PageResponse.of(resultPage.map(this::toResponse));
     }
 
+    // Lấy chi tiết một giao dịch theo paymentId
     @Transactional
     public PaymentTransactionResponseDTO getDetails(String paymentId) {
         PaymentTransaction payment = transactionRepository.findById(paymentId)

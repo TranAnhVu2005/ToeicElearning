@@ -27,6 +27,11 @@ import java.time.LocalDate;
 import java.util.List;
 
 
+/**
+ * Controller quản trị hệ thống dưới prefix /api/admin (toàn bộ endpoint bắt buộc ROLE_ADMIN).
+ * Gom 4 nhóm API chính cho trang Admin: quản lý tài khoản người dùng, tra cứu giao dịch PayOS,
+ * thống kê dashboard (metrics) và xem nhật ký kiểm toán (audit events).
+ */
 @RestController
 @RequestMapping("/api/admin")
 @RequiredArgsConstructor
@@ -37,14 +42,15 @@ public class AdminController {
     private final AdminMetricsService adminMetricsService;
     private final AuditEventService auditEventService;
 
+    // Lấy danh sách user phân trang + tìm kiếm theo keyword cho trang Quản lý người dùng
     @GetMapping("/users")
-    //@ModelAttribute để hứng các tham số từ url truyền vào pageParams
     public ResponseEntity<ApiResponse<PageResponse<AdminResponseDTO>>> getAllUsers(@ModelAttribute PageParams pageParams)
     {
         PageResponse<AdminResponseDTO> response = adminService.getAllUsers(pageParams);
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    // Khóa hoặc mở khóa tài khoản user; truyền currentUser để chặn admin tự khóa chính mình và ghi audit log
     @PatchMapping("/changestatus")
     public ResponseEntity<ApiResponse<AdminResponseDTO>> changeStatusUser(
             @AuthenticationPrincipal User currentUser,
@@ -54,6 +60,7 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(request.getIsLocked() ? "Khóa tài khoản thành công" : "Mở khóa tài khoản thành công", adRes));
     }
 
+    // Tìm kiếm & lọc danh sách giao dịch thanh toán PayOS theo trạng thái, loại sản phẩm, khoảng ngày và từ khóa
     @GetMapping("/payments")
     public ResponseEntity<ApiResponse<PageResponse<PaymentTransactionResponseDTO>>> searchPayments(
             @RequestParam(required = false) String status,
@@ -69,17 +76,20 @@ public class AdminController {
                 keyword, productType, numberPage, sizeOfPage, sortBy, direction)));
     }
 
+    // Xem chi tiết một giao dịch thanh toán theo id
     @GetMapping("/payments/{paymentId}")
     public ResponseEntity<ApiResponse<PaymentTransactionResponseDTO>> getPaymentDetails(
             @PathVariable String paymentId) {
         return ResponseEntity.ok(ApiResponse.success(paymentAdminService.getDetails(paymentId)));
     }
 
+    // Thống kê tổng quan trên Admin Dashboard: user đang online (5 phút), lượt làm bài & đăng nhập hôm nay/tháng này
     @GetMapping("/metrics/overview")
     public ResponseEntity<ApiResponse<AdminOverviewMetricsResponse>> getMetricsOverview() {
         return ResponseEntity.ok(ApiResponse.success(adminMetricsService.overview()));
     }
 
+    // Chuỗi số liệu làm bài theo từng ngày trong khoảng [from, to] (tối đa 367 ngày, có lấp đầy ngày 0)
     @GetMapping("/metrics/tests")
     public ResponseEntity<ApiResponse<List<DailyTestMetricsResponse>>> getDailyTestMetrics(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -87,6 +97,7 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(adminMetricsService.dailyTests(from, to)));
     }
 
+    // Chuỗi số liệu hoạt động (login + làm bài) theo từng ngày trong khoảng [from, to]
     @GetMapping("/metrics/activity")
     public ResponseEntity<ApiResponse<List<ActivityMetricsPointResponse>>> getDailyActivityMetrics(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -94,12 +105,14 @@ public class AdminController {
         return ResponseEntity.ok(ApiResponse.success(adminMetricsService.dailyActivity(from, to)));
     }
 
+    // Chuỗi số liệu hoạt động gộp theo từng tháng (mặc định 6 tháng gần nhất, tối đa 24 tháng)
     @GetMapping("/metrics/activity/monthly")
     public ResponseEntity<ApiResponse<List<ActivityMetricsPointResponse>>> getMonthlyActivityMetrics(
             @RequestParam(defaultValue = "6") int months) {
         return ResponseEntity.ok(ApiResponse.success(adminMetricsService.monthlyActivity(months)));
     }
 
+    // Xem nhật ký các sự kiện bảo mật/quản trị gần đây (đăng nhập, đổi mật khẩu, khóa user...)
     @GetMapping("/audit-events")
     public ResponseEntity<ApiResponse<PageResponse<AuditEventResponse>>> getAuditEvents(
             @RequestParam(defaultValue = "1") int page,

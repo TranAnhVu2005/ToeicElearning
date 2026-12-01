@@ -1,3 +1,10 @@
+/**
+ * Trang Xem kết quả & Lời giải chi tiết (route "/results/:resultId", hỗ trợ ?classroomReview=1 cho giáo viên):
+ * - Tải kết quả bài làm từ examService (chọn endpoint chủ sở hữu hoặc giáo viên lớp học).
+ * - Hiển thị điểm quy đổi ước tính (ESTIMATED_SCALED: Listening/Reading/990) hoặc số câu đúng thực tế,
+ *   lọc câu hỏi theo Tất cả / Câu sai / từng Part và nhảy tới câu bất kỳ từ bảng câu hỏi.
+ * - Đồng bộ context kết quả lên Trợ lý AI Nuna (syncAiExamResultContext) và mở popup hỏi AI kèm resultId + câu hỏi cụ thể.
+ */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -45,6 +52,7 @@ const TestResultPage = () => {
     };
   }, []);
 
+  // Gọi API tải chi tiết bài làm (nếu ?classroomReview=1 thì dùng endpoint cho phép giáo viên lớp xem bài học viên)
   useEffect(() => {
     let cancelled = false;
     (classroomReview
@@ -81,6 +89,7 @@ const TestResultPage = () => {
   const result = loading ? null : loadState.result;
   const error = loading ? '' : loadState.error;
 
+  // Đồng bộ ngữ cảnh kết quả hiện tại cho widget Trợ lý AI Nuna để hỏi bằng chat/giọng nói không cần bấm lại từng câu
   useEffect(() => {
     if (result) {
       syncAiExamResultContext(result);
@@ -112,6 +121,7 @@ const TestResultPage = () => {
     return questions;
   }, [questions, filterMode]);
 
+  // Cuộn tới thẻ câu hỏi tương ứng; nếu câu đó đang bị ẩn bởi bộ lọc thì tự đưa bộ lọc về ALL trước khi cuộn
   const handleJumpToQuestion = (question) => {
     setMobilePaletteOpen(false);
     setActiveQuestionId(question.questionId);

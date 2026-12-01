@@ -1,3 +1,7 @@
+/**
+ * Trang tổng quan quản trị (/admin/dashboard).
+ * Gọi adminService để lấy 3 nhóm dữ liệu độc lập: chỉ số KPI hiện tại, nhật ký thao tác hệ thống (audit log) và biểu đồ hoạt động theo ngày/tháng.
+ */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -17,6 +21,7 @@ import { adminService } from '../../services/adminService';
 import AdminPageHeader from '../../components/common/AdminPageHeader';
 import auditHeaderBg from '../../assets/img/home/background_sach.jpg';
 
+// Chuẩn hóa toàn bộ ngày báo cáo theo múi giờ Việt Nam để khớp với thống kê backend
 const REPORTING_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 const formatReportingDate = (date) => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -63,6 +68,7 @@ const formatReportingDateLabel = (isoDate) => {
   }).format(parsed);
 };
 
+// Ánh xạ mã action/target từ bảng audit_log backend sang nhãn tiếng Việt dễ đọc cho Admin
 const TARGET_TYPE_LABELS = {
   USER: 'Tài khoản',
   AUTHENTICATION: 'Xác thực đăng nhập',
@@ -201,9 +207,7 @@ const formatPeriodFull = (period, mode) => {
   return formatReportingDateLabel(period);
 };
 
-/**
- * Editorial grouped vertical column chart with gridlines, value labels, and responsive scroll.
- */
+// Biểu đồ cột nhóm tự dựng bằng CSS Grid (không dùng thư viện chart ngoài), tự co giãn theo độ rộng và cho phép cuộn ngang khi nhiều mốc thời gian
 const ActivityColumnChart = ({
   title,
   data,
@@ -365,12 +369,15 @@ const AdminDashboardPage = () => {
   const [auditPage, setAuditPage] = useState(1);
   const [auditRetry, setAuditRetry] = useState(0);
   const [auditState, setAuditState] = useState({ key: '', data: null, error: '' });
+
+  // Ghép bộ lọc hiện tại thành khóa requestKey; khi key trả về khác key hiện tại thì UI tự xem là đang loading, tránh chớp nháy hoặc nhận nhầm dữ liệu cũ
   const metricsRequestKey =
     chartGranularity === 'MONTHLY'
       ? `MONTHLY/${monthCount}/${metricsRefresh}`
       : `DAILY/${from}/${to}/${metricsRefresh}`;
   const auditRequestKey = `${auditPage}/${auditRetry}`;
 
+  // Tải 4 chỉ số KPI tức thời (người đang hoạt động, đăng nhập hôm nay, bắt đầu thi, đã nộp)
   const loadOverview = useCallback(async (updateState = true) => {
     const response = await adminService.getMetricsOverview();
     if (response.code !== 1000 || !response.data) throw new Error(response.message || 'Không tải được tổng quan.');
@@ -394,6 +401,7 @@ const AdminDashboardPage = () => {
     return response.data;
   }, [chartGranularity, from, monthCount, to]);
 
+  // Tải đồng thời KPI tổng quan và chuỗi số liệu biểu đồ mỗi khi đổi bộ lọc ngày/tháng hoặc bấm Làm mới (dùng cờ active hủy cập nhật nếu unmount/đổi filter)
   useEffect(() => {
     let active = true;
     Promise.all([loadOverview(false), loadActivitySeries()])
@@ -415,11 +423,13 @@ const AdminDashboardPage = () => {
     };
   }, [loadActivitySeries, loadOverview, metricsRequestKey]);
 
+  // Tự động làm mới KPI mỗi 60 giây để cập nhật số người đang hoạt động theo cửa sổ thời gian thực
   useEffect(() => {
     const interval = window.setInterval(() => loadOverview().catch(() => { }), 60_000);
     return () => window.clearInterval(interval);
   }, [loadOverview]);
 
+  // Tải nhật ký hệ thống phân trang (20 bản ghi/trang), tách riêng effect với biểu đồ để chuyển trang audit không tải lại chart
   useEffect(() => {
     let active = true;
     adminService.getAuditEvents(auditPage, 20)
@@ -453,6 +463,7 @@ const AdminDashboardPage = () => {
   const auditError = auditLoading ? '' : auditState.error;
   const currentAuditData = auditLoading ? null : auditState.data;
 
+  // Cộng dồn số liệu trên chuỗi biểu đồ đang hiển thị để tính tổng và tỉ lệ hoàn thành bài thi
   const totals = useMemo(() => {
     return activitySeries.reduce(
       (acc, point) => ({
@@ -502,6 +513,7 @@ const AdminDashboardPage = () => {
           </div>
         )}
 
+        {/* Thanh 4 chỉ số KPI hiện tại */}
         <section
           aria-label="Chỉ số hiện tại"
           className="mb-6 grid divide-y divide-slate-200 border border-slate-300/90 bg-white/95 sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4"
@@ -562,6 +574,7 @@ const AdminDashboardPage = () => {
           })}
         </section>
 
+        {/* Khối nhật ký hệ thống (Audit Log) có phân trang */}
         <section aria-labelledby="audit-title" className="mb-8 overflow-hidden border border-slate-300/90 bg-white/95">
           <div
             className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-cover bg-center p-4 sm:px-6 sm:py-5"
@@ -674,6 +687,7 @@ const AdminDashboardPage = () => {
           ) : null}
         </section>
 
+        {/* Khối biểu đồ đăng nhập và lượt bắt đầu/nộp bài thi theo ngày hoặc tháng */}
         <section aria-labelledby="charts-title" className="space-y-4">
           <div
             className="flex flex-wrap items-end justify-between gap-4 border border-slate-300/90 bg-white/95 bg-cover bg-center p-4 sm:px-6 sm:py-5"

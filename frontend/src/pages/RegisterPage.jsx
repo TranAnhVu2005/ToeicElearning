@@ -1,3 +1,8 @@
+/**
+ * Trang Đăng ký tài khoản (route "/register"):
+ * kiểm tra hợp lệ dữ liệu phía client (họ tên, email, SĐT 10 số, mật khẩu khớp),
+ * gọi AuthContext.register() để tạo tài khoản và tự đăng nhập hoặc dùng Google OAuth.
+ */
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GoogleLogin } from '@react-oauth/google';
@@ -59,6 +64,7 @@ const RegisterPage = () => {
     if (errorMsg) setErrorMsg('');
   };
 
+  // Kiểm tra dữ liệu đầu vào trước khi gửi request đăng ký
   const validateForm = () => {
     if (!formData.userName || formData.userName.length < 4 || formData.userName.length > 30) {
       return 'Họ và tên phải từ 4 đến 30 ký tự.';
@@ -77,6 +83,7 @@ const RegisterPage = () => {
     return null;
   };
 
+  // Gửi form đăng ký: loại bỏ confirmPassword vì backend chỉ nhận các trường của RegisterRequest
   const handleSubmit = async (event) => {
     event.preventDefault();
     const validationError = validateForm();

@@ -16,10 +16,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
 
+/**
+ * Điểm khởi chạy chính của ứng dụng backend Spring Boot TOEIC Learning.
+ * Kích hoạt {@code @EnableScheduling} cho các tác vụ nền chạy định kỳ (như đối soát giao dịch, dọn dẹp phiên).
+ */
 @SpringBootApplication
 @EnableScheduling
 public class ToeicLearningApplication {
 
+	/**
+	 * Khởi tạo Spring context, nạp thêm biến từ file .env cục bộ (nếu có) và cố định múi giờ
+	 * nghiệp vụ mặc định (Asia/Ho_Chi_Minh) trước khi ứng dụng chạy.
+	 */
 	public static void main(String[] args) {
 		SpringApplication application = new SpringApplication(ToeicLearningApplication.class);
 		application.addInitializers(context -> {
@@ -29,9 +37,13 @@ public class ToeicLearningApplication {
 			TimeZone.setDefault(TimeZone.getTimeZone(ZoneId.of(businessTimeZone)));
 		});
 		application.run(args);
-		System.out.println("Hello World");
 	}
 
+	/**
+	 * Đọc file .env ở thư mục gốc hoặc backend/.env khi chạy local.
+	 * Biến môi trường thật của hệ điều hành luôn được ưu tiên; chỉ bổ sung vào property source cuối
+	 * những key chưa có trong System.getenv(), đồng thời bỏ qua SPRING_PROFILES_ACTIVE hoặc giá trị mẫu.
+	 */
 	private static void loadDotEnvIfPresent(org.springframework.core.env.ConfigurableEnvironment environment) {
 		Map<String, Object> dotenvProps = new LinkedHashMap<>();
 		List<Path> candidates = List.of(

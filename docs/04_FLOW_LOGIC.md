@@ -50,7 +50,7 @@
 
 - AuthContext khôi phục session rồi đồng bộ profile với `/api/user/me`.
 - User bị khóa không được gọi nghiệp vụ cần xác thực; token cũ không bỏ qua được backend check.
-- Khi người dùng đăng nhập bằng tài khoản đang bị khóa (`isLocked == true`) qua đăng nhập thông thường (`POST /api/auth/login`) hoặc Google OAuth (`POST /api/auth/google`), hệ thống phản hồi lỗi `403 USER_ACCOUNT_LOCKED` (code `2009`: *"Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên"*), thông báo cụ thể cho người dùng biết trạng thái tài khoản thay vì gây hiểu lầm là sai mật khẩu; đồng thời ghi nhận audit thất bại và tăng bộ đếm rate limit.
+- Khi người dùng đăng nhập bằng tài khoản đang bị khóa (`isLocked == true`) qua đăng nhập thông thường (`POST /api/auth/login`) hoặc Google OAuth (`POST /api/auth/google`), hệ thống phản hồi lỗi `403 USER_ACCOUNT_LOCKED` (code `2009`: *"Tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên"*), thông báo cụ thể cho người dùng biết trạng thái tài khoản thay vì gây hiểu lầm là sai mật khẩu; cả hai luồng đều ghi nhận audit thất bại (`login` tăng rate-limit thất bại theo IP + định danh, còn `loginWithGoogle` đếm `recordAttempt` theo IP ngay đầu request).
 - Kiểm tra quyền ở từng API; UI guard chỉ phục vụ điều hướng.
 
 ## 3. Full test
@@ -65,7 +65,7 @@
 
 > Trạng thái hiện tại: UI gửi bài lên backend; server chấm từ answer key, lưu `TestResult`/`UserAnswer`, và history/review đọc dữ liệu server theo quyền sở hữu. ExamSession cũng tự lưu/khôi phục lựa chọn theo phạm vi và thời hạn nêu tại mục 12; cần xác minh migration/runtime MySQL trước khi coi luồng này sẵn sàng production.
 
-- Khi xuất bản đề, backend kiểm tra nội dung bắt buộc theo Part và tính liên tục/duy nhất của `questionNumber` trong đúng dải global của Part (1–6, 7–31, 32–70, 71–100, 101–130, 131–146, 147–200), đồng thời kiểm tra `orderIndex` khớp câu đầu context. Part 7 phải giữ đúng ranh giới 15 nhóm và số passage đơn/đôi/ba theo `02_DATABASE.md`; passage ghép trong paragraph dùng delimiter `--- BÀI ĐỌC 2 ---` và `--- BÀI ĐỌC 3 ---`, bắt buộc có nội dung ở mỗi đoạn. Có thể publish bộ luyện một phần, nhưng không được dồn câu sang dải Part khác hoặc cắt ngang một nhóm Part 7; áp dụng cả create/update PUBLISHED và publish trực tiếp. Bản nháp vẫn được lưu khi còn thiếu nội dung.
+- Khi xuất bản đề, backend kiểm tra nội dung bắt buộc theo Part và tính liên tục/duy nhất của `questionNumber` trong đúng dải global của Part (1–6, 7–31, 32–70, 71–100, 101–130, 131–146, 147–200). Với Part 7 (`147–200`), `validatePart7Grouping` kiểm tra mỗi cụm có `1–5` câu và kiểm tra các đoạn văn ghép tách bằng delimiter `--- BÀI ĐỌC 2 ---` / `--- BÀI ĐỌC 3 ---` không được rỗng; các quy chuẩn số cụm 10 đơn/2 đôi/3 ba được gợi ý từ UI builder. Có thể publish bộ luyện một phần, miễn câu hỏi nằm đúng dải Part và không trùng lặp; áp dụng cả create/update PUBLISHED và publish trực tiếp. Bản nháp vẫn được lưu khi còn thiếu nội dung.
 
 ## 4. Luyện theo Part
 
@@ -90,8 +90,8 @@
 - User chỉ xem history/review của mình; quyền admin cần policy riêng.
 - Review (`/results/:resultId`) cho thấy lựa chọn đã chọn, đáp án đúng, đúng/sai, explanation và transcript/translation nếu phù hợp; bố cục 2 cột với bảng số câu bên phải hỗ trợ hover viền xanh `#1D4ED8` và khi bấm vào một ô số câu sẽ cuộn mượt tới câu đó kèm hiệu ứng viền/nền nổi bật trong 1.8 giây tương tự phòng thi.
 - Quy tắc tính điểm TOEIC trong `ExamServiceImpl.java`:
-  - **Full Test (đủ 200 câu)**: Quy đổi độc lập số câu đúng Listening (`0–100`) và Reading (`0–100`) qua 2 bảng tra cứu `LISTENING_SCORE_TABLE` (`0 -> 5`, `1..75 -> c * 5 + 10`, `76..95 -> c * 5 + 15`, `96..100 -> 495`) và `READING_SCORE_TABLE` (`0..2 -> 5`, `3..100 -> (c - 1) * 5`), cộng lại thành tổng điểm ước tính `10–990` (`scoreType = ESTIMATED_TOEIC`).
-  - **Luyện từng Part / < 200 câu**: Hiển thị trực tiếp số câu trả lời đúng (`scoreType = RAW_COUNT`), không trình bày như điểm TOEIC 10–990 của Full Test.
+  - **Full Test (đủ 200 câu)**: Quy đổi độc lập số câu đúng Listening (`0–100`) và Reading (`0–100`) qua 2 bảng tra cứu `LISTENING_SCORE_TABLE` (`0 -> 5`, `1..75 -> c * 5 + 10`, `76..95 -> c * 5 + 15`, `96..100 -> 495`) và `READING_SCORE_TABLE` (`0..2 -> 5`, `3..100 -> (c - 1) * 5`), cộng lại thành tổng điểm ước tính `10–990` (`scoreType = ESTIMATED_SCALED`).
+  - **Luyện từng Part / < 200 câu**: Hiển thị trực tiếp số câu trả lời đúng (`scoreType = RAW_CORRECT_COUNT`), không trình bày như điểm TOEIC 10–990 của Full Test.
 - Chống tạo result trùng khi retry: frontend giữ key trong `sessionStorage` đến khi nhận xác nhận thành công; backend khóa hàng user trong transaction khi xử lý submit và `test_result.submission_key` có unique constraint. Key trùng chỉ replay kết quả của cùng user/test/assignment/source result; ngữ cảnh khác bị từ chối. Lượt làm lại chủ động là attempt mới với UUID mới. Cơ chế idempotency hoạt động cùng ExamSession, không thay thế session lưu nháp.
 - ETS quy định điểm scaled 5–495 cho mỗi section; raw-to-scaled conversion được xây dựng theo từng test form qua equating. Nếu không có bảng chuyển đổi được phép cho đúng form, điểm web phải gắn nhãn **ước tính**, không gọi “điểm ETS chính xác”. Nguồn: [ETS format](https://www.ets.org/content/ets-org/language-master/in/home/toeic/test-takers/about/listening-reading.html), [ETS Examinee Handbook](https://www.ets.org/content/dam/ets-org/fr/pdfs/toeic/toeic-listening-reading-test-examinee-handbook.pdf).
 
@@ -103,15 +103,15 @@
 2. Khi giáo viên mời qua danh sách Gmail: những địa chỉ Gmail đã có tài khoản học viên (`ROLE_USER`) được tự động thêm và duyệt thẳng (`APPROVED`) vào lớp kèm thông báo in-app và email; những địa chỉ chưa có tài khoản nhận email lời mời kèm mã lớp và nút dẫn tới `/classrooms?joinCode=<MÃ_LỚP>`. Học viên cũng có thể tự nhập mã lớp để gửi yêu cầu tham gia (`PENDING`).
 3. Giáo viên duyệt => `APPROVED`, từ chối/gỡ => không còn quyền xem nội dung lớp; chặn => `BLOCKED` và từ chối truy cập/nộp.
 4. Giáo viên xem roster theo trạng thái, tìm kiếm; mọi member action chỉ áp dụng trong lớp do giáo viên đó sở hữu.
-5. Tài liệu lớp: giáo viên owner tải PDF tối đa 10 MiB; backend kiểm tra chữ ký PDF và marker kết thúc, quota 512 MiB/lớp (cấu hình `CLASSROOM_STORAGE_QUOTA_BYTES`), khóa hàng classroom khi kiểm tra quota/upload và gửi file Cloudinary raw/private. Hidden file vẫn tính quota do asset chưa bị xóa. Teacher owner và student có membership APPROVED mới xem danh sách, **Xem trước trực tiếp trên trình duyệt** (`GET /api/classrooms/{classroomId}/materials/{materialId}/preview` trả `application/pdf` inline hiển thị trong modal xem trước) hoặc **Tải PDF** (`GET .../download` cấp URL signed attachment 5 phút).
+5. Tài liệu lớp: giáo viên owner tải PDF tối đa 10 MiB; backend kiểm tra chữ ký PDF và marker kết thúc, quota 512 MiB/lớp (cấu hình `CLASSROOM_STORAGE_QUOTA_BYTES`), tách upload Cloudinary ra ngoài lock DB bằng `TransactionTemplate` rồi mới khóa hàng classroom khi kiểm tra quota và lưu bản ghi (`raw/private`). PDF tải từ form Giao bài tập gắn `assignmentAttachment = true` và `notify = false` để tách biệt khỏi mục Tài liệu lớp. Teacher owner và student có membership APPROVED mới xem danh sách; giao diện ưu tiên **Xem trước trực tiếp trên trình duyệt** (`GET /api/classrooms/{classroomId}/materials/{materialId}/preview` trả `application/pdf` inline). Chỉ khi preview trực tiếp thất bại, giao diện mới dùng Google Viewer với link ký; tải PDF vẫn dùng `GET .../download` cấp URL signed attachment 5 phút. Khi giáo viên xóa tài liệu (`DELETE .../materials/{materialId}`), backend chặn nếu đang gắn với bài tập đang mở, ngược lại xóa cứng bản ghi DB và xóa tệp PDF trên Cloudinary.
 6. Khi giáo viên giao bài tập mới (`POST /api/classrooms/{classroomId}/assignments`) hoặc cập nhật hạn nộp (`PATCH /api/classrooms/assignments/{assignmentId}`), hệ thống tự động tạo thông báo in-app đồng thời gửi **Email thông báo kiểu Google Classroom** (qua `ClassroomEmailService` dùng cấu hình `MAIL_USERNAME`, `MAIL_PASSWORD`, `FRONTEND_URL`) tới Gmail của toàn bộ học viên `APPROVED` trong lớp kèm nút **"Mở bài tập ngay"**.
 
 ### Đề và bài tập
 
 - Giáo viên tạo, sửa, xóa và publish đề riêng trong studio được scope theo lớp do mình sở hữu; đề được lưu trong `Test` cùng `classroom_id`/`owner_teacher_id`, không tạo mô hình đề thứ hai. Đề lớp không thể VIP và không lọt catalog chung. Học sinh chỉ xem/làm khi membership APPROVED; assignment có thể dùng đề hệ thống PUBLISHED không VIP hoặc đề PUBLISHED của chính lớp đó.
 - Assignment gồm tiêu đề, hướng dẫn, test nguồn, thời điểm mở nếu có, deadline, late policy, số lần làm tối đa và trạng thái. Các chính sách chưa có trong mô tả cần cấu hình/chốt.
-- Giáo viên có thể sửa nội dung/deadline hoặc gia hạn; giữ lịch sử và submission hiện có. Xóa nên ẩn/soft-delete để bảo toàn điểm.
-- Submission mới phải resolve assignment còn active; assignment đã ẩn giữ lịch sử nhưng không tiếp nhận lượt làm mới.
+- Giáo viên có thể sửa nội dung/deadline hoặc gia hạn; giữ lịch sử và submission hiện có. Khi giáo viên xóa bài tập (`DELETE /api/classrooms/assignments/{assignmentId}`), hệ thống gỡ `assignment_id = NULL` trên `test_result`/`exam_session` để giữ nguyên lịch sử thi của học viên, xóa `assignment_submission` + `assignment` + `material` đính kèm riêng (`assignment_attachment = true`) và dọn sạch các tệp PDF trên Cloudinary.
+- Submission mới phải resolve assignment còn active; bài tập PDF (`test_id = null, material_id != null`) nộp vào `assignment_submission` và tự động dọn tệp cũ trên Cloudinary khi nộp lại.
 - Assignment hiện giao toàn bộ Test, không có cấu hình Part; backend từ chối submit assignment nếu client gửi filter `partId`/`partIds`/`partNumbers`. Luyện Part cá nhân không gắn assignment vẫn giữ nguyên.
 - Học sinh chỉ xem assignment nếu membership còn APPROVED và assignment thuộc lớp đó.
 
@@ -124,7 +124,7 @@
 - Cập nhật deadline/late policy, lưu trữ assignment và ghi nhận submission khóa cùng hàng assignment trong transaction; submit refresh dữ liệu sau khi lấy khóa rồi mới áp late policy và lưu deadline snapshot. Nhờ vậy mỗi lượt nộp được quyết định theo một phiên bản policy đã commit, không theo entity cũ đang nằm trong persistence context.
 - Trạng thái roster/report có thể là `NOT_SUBMITTED`, `SUBMITTED`, `LATE`, `GRADED`; bài hết hạn mà chưa nộp hiển thị `MISSING` tính từ assignment/member, không phải một kết quả giả.
 - Báo cáo lớp hiển thị danh sách đã nộp/chưa nộp/trễ; sort theo điểm tăng/giảm hoặc tên A–Z/Z–A. Định nghĩa xử lý điểm chưa chấm/null khi sort.
-- Mốc đã triển khai: summary tính trung bình từ kết quả có nhận xét giáo viên và có score; bài trễ đã nhận xét vẫn tính, bài thiếu/chưa nhận xét không tính. Response kèm số lượng trong mẫu số; do hiện chưa có grade field riêng, đây là trung bình điểm bài thi của các lượt đã nhận xét.
+- Mốc đã triển khai: trên trang Lớp học (`ClassroomsPage.jsx`), thẻ tổng quan điểm số của học viên (`studentGradeSummary`) tính trung bình các bài tập đã nộp có điểm số (`myLatestScore` khác null, áp dụng cho cả bài thi TOEIC và bài nộp PDF đã được giáo viên nhập điểm `0–990`); riêng API `GET .../summary` trên backend cho bài tập đề thi TOEIC tính từ các `TestResult` đã được nhận xét và có điểm của học viên đang `APPROVED`.
 
 ## 8. Thông báo và thống kê
 

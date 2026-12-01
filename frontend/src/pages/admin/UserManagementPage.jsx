@@ -1,3 +1,7 @@
+/**
+ * Trang quản lý tài khoản người dùng (/admin/users).
+ * Hỗ trợ tìm kiếm có debounce, sắp xếp theo tên/ngày tạo, phân trang và khóa/mở khóa tài khoản (chặn admin tự khóa chính mình).
+ */
 import React, { useState, useEffect, useCallback } from 'react';
 import { adminService } from '../../services/adminService';
 import { useAuth } from '../../context/AuthContext';
@@ -42,7 +46,7 @@ const UserManagementPage = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [toast, setToast] = useState(null);
 
-  // Bulletproof helper to extract locked status from any representation (boolean, 1/0, string, any key)
+  // Chuẩn hóa trạng thái khóa vì backend/JSON có thể trả isLocked, locked hoặc 1/0
   const getIsLocked = (userObj) => {
     if (!userObj) return false;
     const val = userObj.isLocked ?? userObj.locked ?? userObj.is_locked;
@@ -50,7 +54,7 @@ const UserManagementPage = () => {
     return false;
   };
 
-  // Auto-dismiss toast after 3 seconds
+  // Tự động ẩn thông báo toast sau 3 giây
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(null), 3000);
@@ -58,7 +62,7 @@ const UserManagementPage = () => {
     }
   }, [toast]);
 
-  // Debounce search input (350ms) to avoid lagging on every keystroke
+  // Debounce từ khóa tìm kiếm 350ms và reset về trang 1 để tránh gọi API mỗi lần gõ phím
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedKeyword(searchInput);
@@ -67,7 +71,7 @@ const UserManagementPage = () => {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  // Fetch users from backend (GET /api/admin/users)
+  // Lấy danh sách tài khoản phân trang từ backend (GET /api/admin/users)
   const fetchUsers = useCallback(async (showLoading = true) => {
     try {
       if (showLoading) setLoading(true);
@@ -93,13 +97,13 @@ const UserManagementPage = () => {
     fetchUsers(true);
   }, [fetchUsers]);
 
-  // Open modal to confirm status change
+  // Mở modal xác nhận trước khi khóa hoặc mở khóa tài khoản
   const handleOpenStatusModal = (user) => {
     setSelectedUser(user);
     setStatusModalOpen(true);
   };
 
-  // Execute lock/unlock
+  // Khóa/mở khóa tài khoản theo cơ chế optimistic UI (đổi trạng thái trên bảng ngay, rollback nếu API thất bại)
   const handleConfirmStatusChange = async () => {
     if (!selectedUser || actionLoading) return;
 
@@ -168,6 +172,7 @@ const UserManagementPage = () => {
     }
   };
 
+  // Đảo chiều sắp xếp (ASC/DESC) khi bấm tiêu đề cột Người dùng hoặc Ngày tạo
   const toggleSort = (field) => {
     if (sortBy === field) {
       setDirection((prev) => (prev === 'ASC' ? 'DESC' : 'ASC'));

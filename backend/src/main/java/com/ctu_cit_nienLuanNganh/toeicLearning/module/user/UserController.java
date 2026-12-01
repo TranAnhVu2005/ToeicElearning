@@ -15,6 +15,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
+/**
+ * Controller tài khoản cá nhân (/api/user), mọi endpoint đều yêu cầu đã đăng nhập và lấy user từ JWT (@AuthenticationPrincipal).
+ * Gồm: gửi heartbeat online (/presence), xem/cập nhật hồ sơ (/me, /updateprofile),
+ * đổi mật khẩu (/changepassword) và thiết lập mật khẩu cục bộ cho tài khoản Google-only (/setpassword).
+ */
 @RestController
 @RequestMapping("/api/user")
 @RequiredArgsConstructor
@@ -22,12 +27,14 @@ public class UserController {
     private final UserService userService;
     private final UserPresenceService userPresenceService;
 
+    // Ghi nhận người dùng đang hoạt động (client gọi định kỳ; DB giới hạn ghi tối đa 1 lần/phút)
     @PostMapping("/presence")
     public ResponseEntity<ApiResponse<Void>> heartbeat(@AuthenticationPrincipal User currentUser) {
         userPresenceService.heartbeat(currentUser);
         return ResponseEntity.ok(ApiResponse.success("Đã ghi nhận hoạt động"));
     }
 
+    // Lấy thông tin hồ sơ mới nhất của chính user đang đăng nhập (kèm streak, tổng điểm và trạng thái mật khẩu local)
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserResponseDTO>>  viewProfile(@AuthenticationPrincipal User currentUser)
     {
@@ -35,20 +42,17 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
-
+    // Cập nhật tên, email, SĐT và/hoặc ảnh đại diện (nhận multipart/form-data qua @ModelAttribute); dùng PATCH để trả 200 kèm DTO mới
     @PatchMapping("/updateprofile")
     public ResponseEntity<ApiResponse<UserResponseDTO>> updateProfile(
             @AuthenticationPrincipal User currentUser,
             @Validated @ModelAttribute UserUpdateProfileRequest request
     ) {
         UserResponseDTO response = userService.updateProfile(currentUser, request);
-        //Trường hợp dùng put Nếu trả về 200 ok là không chuẩn restful, trả về 204 no content thì mới đúng chuẩn
-        // Vì khi user đã nộp dữ liệu lên server thì user biết mình sửa cái gì
-
-        //Dùng pathch trả về 200 ok là phù hợp restful
         return ResponseEntity.ok(ApiResponse.success(response));
     }
 
+    // Đổi mật khẩu cho tài khoản đã có mật khẩu local; thành công sẽ tăng authVersion để thu hồi các token cũ
     @PostMapping("/changepassword")
     public ResponseEntity<ApiResponse<Void>> changePassword(
             @AuthenticationPrincipal User currentUser,
@@ -59,6 +63,7 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success("Đổi mật khẩu thành công"));
     }
 
+    // Thiết lập mật khẩu local lần đầu cho tài khoản đăng nhập bằng Google (bắt buộc kèm Google ID token mới <= 5 phút)
     @PostMapping("/setpassword")
     public ResponseEntity<ApiResponse<Void>> setLocalPassword(
             @AuthenticationPrincipal User currentUser,

@@ -1,19 +1,25 @@
-/**
- * Helper utilities for Nuna AI hybrid voice commands (Web Speech API + MediaRecorder)
- * and Text-to-Speech (SpeechSynthesis) playback.
+/*
+ * Bộ hàm tiện ích xử lý giọng nói cho Trợ lý AI Nuna (được gọi trong AiAssistantWidget.jsx).
+ * Gồm 3 nhóm chính:
+ * 1. Nhận diện khả năng trình duyệt & ghi âm (Web Speech API + MediaRecorder).
+ * 2. Chuyển đổi file ghi âm sang chuẩn WAV 16kHz mono PCM 16-bit (encodeMonoPcm16Wav / convertAudioBlobToWav) để backend gửi tới Gemini.
+ * 3. Chuẩn hóa văn bản & tách câu ngắn cho Text-to-Speech (SpeechSynthesis) không bị ngắt quãng.
  */
 
 export const MAX_VOICE_RECORD_SECONDS = 45;
-export const MAX_VOICE_AUDIO_BYTES = 4 * 1024 * 1024; // Must match backend 4 MiB limit
+export const MAX_VOICE_AUDIO_BYTES = 4 * 1024 * 1024; // Phải khớp giới hạn 4 MiB ở backend để không bị từ chối upload
 
+// Regex phát hiện ký tự tiếng Việt có dấu để tự chọn giọng đọc vi-VN hay en-US
 const VIETNAMESE_CHAR_REGEX =
   /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i;
 
+// Lấy constructor Web Speech API (Chrome/Edge dùng webkitSpeechRecognition)
 export function getSpeechRecognitionConstructor() {
   if (typeof window === 'undefined') return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
+// Kiểm tra trình duyệt hiện tại hỗ trợ những tính năng voice nào để bật/ẩn nút micro và loa
 export function getVoiceCapabilities() {
   const hasWebSpeech = Boolean(getSpeechRecognitionConstructor());
   const hasMediaRecorder = Boolean(
@@ -31,6 +37,7 @@ export function getVoiceCapabilities() {
   return { hasWebSpeech, hasMediaRecorder, hasTts };
 }
 
+// Chọn định dạng MIME tốt nhất mà MediaRecorder của trình duyệt hỗ trợ (ưu tiên opus webm/ogg rồi mới tới mp4)
 export function pickSupportedRecorderMimeType() {
   if (typeof MediaRecorder === 'undefined') {
     return { mimeType: '', fileExt: 'webm' };
@@ -53,12 +60,13 @@ export function pickSupportedRecorderMimeType() {
         return item;
       }
     } catch {
-      // Try next supported MIME type
+      // Bỏ qua nếu trình duyệt ném lỗi với codec không hỗ trợ và thử tiếp định dạng kế tiếp
     }
   }
   return { mimeType: '', fileExt: 'webm' };
 }
 
+// Format số giây ghi âm thành chuỗi MM:SS hiển thị trên giao diện micro
 export function formatRecordingDuration(totalSeconds) {
   const safeSec = Math.max(0, Math.floor(Number(totalSeconds) || 0));
   const mins = String(Math.floor(safeSec / 60)).padStart(2, '0');
@@ -66,6 +74,8 @@ export function formatRecordingDuration(totalSeconds) {
   return `${mins}:${secs}`;
 }
 
+// Làm sạch emoji và ký tự Markdown (#, **, *, `) để bộ đọc TTS không đọc thành chữ "dấu sao", "thăng"...
+// Đồng thời thêm dấu chấm cuối dòng nếu thiếu để TTS ngắt nhịp tự nhiên giữa các ý.
 export function sanitizeMarkdownForSpeech(rawText) {
   if (!rawText) return '';
   const cleanedLines = String(rawText)
@@ -92,6 +102,7 @@ export function sanitizeMarkdownForSpeech(rawText) {
   return cleanedLines.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+// Đoán ngôn ngữ câu trả lời (vi-VN nếu có dấu tiếng Việt, ngược lại en-US nếu là tiếng Anh) để chọn voice TTS phù hợp
 export function detectSpeechLocale(text, preferredLocale = 'vi-VN') {
   const sample = String(text || '').trim();
   if (!sample) return preferredLocale;
@@ -104,6 +115,7 @@ export function detectSpeechLocale(text, preferredLocale = 'vi-VN') {
   return preferredLocale;
 }
 
+// Chọn giọng đọc SpeechSynthesis khớp locale nhất (ưu tiên giọng Natural / Google / Microsoft nghe tự nhiên hơn)
 export function selectSpeechVoice(voices, targetLocale) {
   if (!Array.isArray(voices) || voices.length === 0) return null;
   const targetLower = String(targetLocale || 'vi-VN').toLowerCase();
@@ -134,6 +146,9 @@ export function selectSpeechVoice(voices, targetLocale) {
   return null;
 }
 
+// Chia đoạn văn dài thành các đoạn nhỏ <= maxChunkLength ký tự (mặc định 220) theo ranh giới câu (. ! ?)
+// Lý do: Web Speech API của Chrome/Edge hay bị ngắt tiếng giữa chừng nếu đưa 1 utterance quá dài;
+// nếu một câu đơn vẫn vượt giới hạn thì cắt tiếp theo ranh giới từ để không cắt đứt giữa chữ.
 export function splitTextIntoSpeechChunks(text, maxChunkLength = 220) {
   const normalized = String(text || '').replace(/\s+/g, ' ').trim();
   if (!normalized) return [];
@@ -191,6 +206,7 @@ export function splitTextIntoSpeechChunks(text, maxChunkLength = 220) {
   return chunks;
 }
 
+// Trích 6 tin nhắn hợp lệ gần nhất (bỏ lời chào mặc định & tin lỗi, cắt tối đa 1500 ký tự/tin) gửi làm ngữ cảnh cho AI
 export function buildHistoryPayload(messages) {
   if (!Array.isArray(messages)) return [];
   return messages
@@ -209,6 +225,8 @@ export function buildHistoryPayload(messages) {
     }));
 }
 
+// Chuyển số đếm bằng chữ tiếng Việt sau từ khóa "câu / part / phần" thành chữ số (vd: "câu mười lăm" -> "câu 15")
+// Giúp nhận diện chính xác số câu hỏi người dùng muốn hỏi khi dùng giọng nói.
 export function normalizeSpokenVietnameseNumbers(rawText) {
   if (!rawText) return '';
   let normalized = String(rawText).replace(/\b(câu|cau)\s+số\b/giu, 'câu');
@@ -252,6 +270,7 @@ export function normalizeSpokenVietnameseNumbers(rawText) {
   return normalized;
 }
 
+// Đóng gói mảng mẫu Float32 PCM [-1..1] thành file WAV chuẩn (44-byte header RIFF/WAVE + dữ liệu PCM 16-bit mono little-endian)
 function encodeMonoPcm16Wav(samples, sampleRate) {
   const numSamples = samples.length;
   const buffer = new ArrayBuffer(44 + numSamples * 2);
@@ -263,20 +282,22 @@ function encodeMonoPcm16Wav(samples, sampleRate) {
     }
   };
 
+  // Ghi 44 byte header chuẩn WAV RIFF/fmt/data
   writeAscii(0, 'RIFF');
   view.setUint32(4, 36 + numSamples * 2, true);
   writeAscii(8, 'WAVE');
   writeAscii(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format = 1
-  view.setUint16(22, 1, true); // Mono = 1 channel
+  view.setUint32(16, 16, true); // Kích thước chunk fmt cho PCM = 16
+  view.setUint16(20, 1, true); // Format = 1 (PCM không nén)
+  view.setUint16(22, 1, true); // Số kênh = 1 (Mono)
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true); // Byte rate
-  view.setUint16(32, 2, true); // Block align
-  view.setUint16(34, 16, true); // 16-bit
+  view.setUint32(28, sampleRate * 2, true); // Byte rate = sampleRate * channels * 2
+  view.setUint16(32, 2, true); // Block align = channels * 2
+  view.setUint16(34, 16, true); // Độ sâu bit = 16-bit
   writeAscii(36, 'data');
   view.setUint32(40, numSamples * 2, true);
 
+  // Chuyển từng mẫu float [-1.0, 1.0] sang số nguyên có dấu 16-bit [-32768, 32767]
   let offset = 44;
   for (let i = 0; i < numSamples; i += 1) {
     const clamped = Math.max(-1, Math.min(1, samples[i]));
@@ -292,8 +313,9 @@ function encodeMonoPcm16Wav(samples, sampleRate) {
 }
 
 /**
- * Converts a browser-recorded audio Blob (e.g. audio/webm) into a 16kHz mono 16-bit PCM WAV Blob
- * for universal compatibility with both Google Cloud Vertex AI and Google AI Studio.
+ * Chuyển Blob âm thanh trình duyệt ghi được (thường là audio/webm hoặc ogg) sang WAV PCM 16-bit mono 16kHz
+ * bằng AudioContext + OfflineAudioContext để đảm bảo tương thích ổn định với Google Cloud Vertex AI và AI Studio.
+ * Nếu trình duyệt không hỗ trợ decode hoặc file WAV vượt quá 4 MiB thì fallback về Blob gốc.
  */
 export async function convertAudioBlobToWav(audioBlob, fallbackExt = 'webm') {
   if (!audioBlob || typeof window === 'undefined') {
@@ -308,11 +330,13 @@ export async function convertAudioBlobToWav(audioBlob, fallbackExt = 'webm') {
   try {
     const arrayBuffer = await audioBlob.arrayBuffer();
     audioCtx = new AudioCtx();
+    // Giải mã luồng âm thanh nén (webm/ogg) thành AudioBuffer thô
     const decodedBuffer = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
     const targetSampleRate = 16000;
 
     let monoSamples = null;
     if (typeof OfflineAudioContext !== 'undefined') {
+      // Resample về 16kHz và gộp xuống 1 kênh Mono để file nhẹ và tối ưu cho nhận dạng giọng nói
       const targetLength = Math.max(
         1,
         Math.ceil(decodedBuffer.duration * targetSampleRate)
@@ -338,13 +362,13 @@ export async function convertAudioBlobToWav(audioBlob, fallbackExt = 'webm') {
       return { blob: wavBlob, fileExt: 'wav' };
     }
   } catch {
-    // Fall back to original recorded blob if decoding is unsupported
+    // Fallback về Blob gốc nếu trình duyệt không decode được định dạng ghi âm
   } finally {
     if (audioCtx) {
       try {
         await audioCtx.close();
       } catch {
-        // Ignore close error
+        // Bỏ qua lỗi khi đóng AudioContext
       }
     }
   }

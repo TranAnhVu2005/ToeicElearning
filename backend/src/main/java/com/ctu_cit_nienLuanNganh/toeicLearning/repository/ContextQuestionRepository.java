@@ -5,6 +5,10 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.repository.base.BaseRepository;
 
 import java.util.List;
 
+/**
+ * Truy vấn nhóm câu hỏi theo ngữ cảnh (ContextQuestion: đoạn văn, hình ảnh hoặc audio dùng chung).
+ * Ngoài lấy câu hỏi theo đề và Part, các hàm exists/count dùng để kiểm tra media còn được đề khác tham chiếu hay không trước khi xóa file trên Cloudinary.
+ */
 public interface ContextQuestionRepository extends BaseRepository<ContextQuestion, String> {
     List<ContextQuestion> findByTestIdAndPartId(String testId, String partId);
     List<ContextQuestion> findByTestIdAndPartIdOrderByOrderIndexAsc(String testId, String partId);

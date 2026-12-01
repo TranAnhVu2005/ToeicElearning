@@ -2,6 +2,19 @@
 
 > Tài liệu được rà lại ngày 2026-11-15; không thay thế đặc tả sản phẩm. Các dòng trạng thái compile/build/browser bên dưới là bằng chứng có thời điểm được ghi rõ hoặc được lưu từ các lần làm việc trước.
 
+## Cập nhật rà soát fallback 2026-11-29
+
+- PDF tài liệu lớp và bài nộp PDF hiện tải preview blob trực tiếp trước; chỉ yêu cầu link ký cho Google Viewer khi preview trực tiếp thất bại, tránh gọi dịch vụ xem ngoài dư thừa ở luồng thành công.
+- Timestamp thông báo thiếu múi giờ được diễn giải theo UTC+7; chuỗi không hợp lệ không còn thử parse theo múi giờ của máy người dùng.
+- Đã xóa dòng `Hello World` debug khi backend khởi động.
+- Kiểm chứng lượt này: chưa chạy build, lint hoặc test; chỉ rà soát thay đổi tĩnh.
+
+## Hướng dẫn đọc mã nguồn & chú thích toàn bộ codebase (2026-12-01)
+
+- Đã xóa sạch toàn bộ comment mẫu `Bản đồ đọc code` / `CODE_READING_GUIDE.md` và bổ sung chú thích tiếng Việt tự nhiên, mạch lạc trực tiếp trong toàn bộ **181 file Java Backend** và **55 file JS/JSX Frontend**, giúp người đọc nắm rõ luồng chạy và lý do kỹ thuật ngay trong từng file mà không thay đổi logic chương trình.
+- `docs/CODE_READING_GUIDE.md` phân loại chính xác từng tầng (Controller, Service interface vs Service implementation, Repository, Entity, DTO/Mapper, Page/Component/Frontend Service) và tóm tắt các luồng đăng nhập, thi, thanh toán PayOS, lớp học/PDF, AI Nuna và quản trị.
+- **Kiểm chứng kỹ thuật (2026-12-01):** Quét tĩnh 236/236 file đạt (0 template header, 0 Javadoc sai chỗ giữa `package`/`import`), `.\backend\mvnw.cmd -f .\backend\pom.xml test-compile "-Dmaven.compiler.useIncrementalCompilation=false" -DskipTests` **PASS (`BUILD SUCCESS`, exit 0)**, `npm --prefix frontend run lint` **PASS (exit 0, 0 errors, 5 warnings `no-unused-vars` sẵn có)**, `npm --prefix frontend run build` **PASS (built in 2.96s, exit 0)**. Chưa chạy kiểm thử runtime MySQL hoặc browser visual QA.
+
 ## Quy ước trạng thái
 
 - **Có code, đã xác minh compile/build**: có route/page/service tương ứng trong repo; cần kiểm tra dữ liệu và hành vi thật trước khi coi hoàn tất.
@@ -24,8 +37,8 @@
 | Admin: khóa/mở user | `AdminController`, `AdminServiceImpl`, `/admin/users` | Đã hoàn thiện; JWT `authVersion` thu hồi token cũ ngay lập tức, trả `403 USER_ACCOUNT_LOCKED` (2009). |
 | Admin: giao dịch PayOS/metrics/audit/duyệt giáo viên | `/api/admin/payments`, `/metrics/**`, `/audit-events`, `/teacher-applications`; các trang admin tương ứng | Đã hoàn thiện. |
 | Người học: hồ sơ, đổi/đặt mật khẩu, streak | `/api/user/**`, `ProfilePage.jsx` | Đã hoàn thiện; hỗ trợ cả đặt mật khẩu cục bộ cho tài khoản Google-only, theo dõi Streak, lịch sử thi và lịch sử thanh toán PayOS. |
-| TOEIC: full/Part, lưu phiên, timer, submit, history/review, sai/bỏ trống | `/api/exam/**`, `ExamSession`, `ExamTakePage.jsx`, `TestResultPage.jsx` | Đã hoàn thiện; tự động lưu phiên khi F5/reload, bảng quy đổi điểm ước tính `10–990` (`ESTIMATED_TOEIC`), luyện lại câu sai. |
-| Trợ lý AI Nuna | `AiAssistantController`, `AiAssistantServiceImpl.java`, `AiAssistantWidget.jsx`, `aiVoiceHelpers.js`, `aiService.js`, `TobyMascot.jsx` | Đã hoàn thiện cả hỏi đáp văn bản, **ra lệnh giọng nói Hybrid 2 lớp** (`Web Speech API` nhanh + `POST /api/ai/voice-chat` Gemini Audio cho user đã đăng nhập) và **nút Loa đọc thành tiếng** (`SpeechSynthesis`, có bật/tắt tự đọc); tích hợp Gemini API kèm Smart Local Tutor dự phòng, tự trích xuất ngữ cảnh câu hỏi #1–#200 trên trang xem lại kết quả. |
+| TOEIC: full/Part, lưu phiên, timer, submit, history/review, sai/bỏ trống | `/api/exam/**`, `ExamSession`, `ExamTakePage.jsx`, `TestResultPage.jsx` | Đã hoàn thiện; tự động lưu phiên khi F5/reload, bảng quy đổi điểm ước tính `10–990` (`ESTIMATED_SCALED`), luyện lại câu sai. |
+| Trợ lý AI Nuna | `AiAssistantController`, `AiAssistantServiceImpl.java`, `AiAssistantWidget.jsx`, `aiVoiceHelpers.js`, `aiService.js`, `TobyMascot.jsx` | Đã hoàn thiện cả hỏi đáp văn bản, **1 nút Micro duy nhất** (`Web Speech API` ưu tiên + tự động chuyển ngầm sang ghi âm WAV `POST /api/ai/voice-chat` cho user đã đăng nhập khi cần) và **nút Loa đọc thành tiếng** (`POST /api/ai/tts` + `SpeechSynthesis`, có bật/tắt tự đọc); tích hợp Gemini API kèm Smart Local Tutor dự phòng, tự trích xuất ngữ cảnh câu hỏi #1–#200 trên trang xem lại kết quả. |
 | Giáo viên: đăng ký/thu phí PayOS/duyệt, lớp kiểu Google Classroom (tuỳ chỉnh giao diện & ảnh bìa), mời qua Gmail, tài liệu PDF (preview + download), đề lớp, assignment (kèm thông báo Gmail), chấm/feedback | `module/teacher`, `module/classroom`, `ClassroomEmailService.java`, `ClassroomsPage.jsx`, `TeacherApplicationPage.jsx` | Đã hoàn thiện; hỗ trợ đăng ký lại khi link PayOS hết hạn, tuỳ chỉnh màu chủ đề & ảnh bìa lớp học lưu DB (`V20261115_01`), mời học viên hàng loạt qua Gmail, gửi thông báo bài tập/bảng tin qua Gmail và xem trước PDF trực tiếp trên trình duyệt. |
 | Học sinh: lớp, bài tập, hạn nộp, báo cáo và notification | `ClassRoomController`, `NotificationController`, `/classrooms`, `/notifications` | Đã hoàn thiện cả thông báo in-app (6 danh mục) và thông báo/lời mời qua Gmail. |
 | Đề VIP & Thanh toán PayOS: giá riêng, checkout QR, webhook, quyền vĩnh viễn | `PaymentController`, `PayosGatewayService`, `PayosPaymentService`, `VipPurchaseService`, `PaymentResultPage.jsx` | Đã hoàn thiện; chuyển hoàn toàn sang nền tảng PayOS (`payos_order_code`, `payos_reference`, `payos_code`, `payos_status`), hỗ trợ cả Webhook PayOS và tự động đồng bộ trạng thái qua PayOS API. |
@@ -42,7 +55,7 @@
 
 ### P0 — kiểm chứng dịch vụ và bảo mật triển khai
 
-5. Cấu hình merchant VNPAY sandbox, callback IPN HTTPS có thể truy cập từ provider, đối chiếu chữ ký/amount/order/status và tình huống callback lặp, đến trễ, sai chữ ký. Đối soát payment hết hạn hiện chưa có UI/API vận hành chuyên dụng.
+5. Cấu hình PayOS sandbox/production, webhook HTTPS (hoặc tunnel) có thể truy cập từ PayOS, đối chiếu chữ ký HMAC-SHA256/amount/orderCode/status và tình huống callback lặp, đến trễ, sai chữ ký (đã thay thế hoàn toàn VNPAY cũ sang PayOS từ 2026-11-15). Đối soát/hoàn tiền thủ công cho đơn lỗi vẫn cần quy trình vận hành chuyên dụng.
 6. Xác minh Cloudinary private upload/delivery/cleanup/quota trên tài khoản tích hợp; rà media legacy và quyền phân phối hợp pháp cho đề, audio, ảnh, transcript, lời giải.
 7. Hoàn thiện auth/deployment gate theo `docs/06_SECURITY_SPEC.md`: MFA cho ADMIN trước production, quy trình reset/verify email, đánh giá TTL/localStorage JWT, secret manager/env, HTTPS, CORS, trusted proxy headers, CSP frontend host, security headers, log/audit, backup/restore và quan sát lỗi. MFA/reset cần thiết kế luồng tương thích trước khi code vì thay đổi đáng kể auth hiện tại; chưa được triển khai.
 
@@ -54,8 +67,8 @@
 ## Giới hạn và scope mở
 
 - Tại lần kiểm tra 2026-10-31, `127.0.0.1:3306` không reachable. Ghi chú sau đó trong `PROJECT_CONTEXT.md` cho biết migration `V20261031_02__sync_latest_schema.sql` đã được áp dụng và catalog API từng trả thành công; điều đó không xác nhận toàn bộ schema/query/luồng hiện tại. Không chạy bootstrap SQL để kiểm tra vì chúng có thể xóa database.
-- Không có xác minh VNPAY sandbox/production, IPN công khai, tài khoản Google/Cloudinary thật hoặc browser visual QA trong lượt rà này.
-- Chưa có chính sách/luồng refund và thu hồi quyền VIP, endpoint hỗ trợ đối soát payment hết hạn, thao tác xóa lớp, giới hạn số lần làm assignment, đồng bộ dictation lên server, CAPTCHA/reset password, MFA, antivirus/sanitization PDF, push/email notification. Các mục chưa được chủ dự án chốt thì không tự xem là scope bắt buộc; các biện pháp security production được quy định ở docs vẫn cần đánh giá theo môi trường.
+- Không có xác minh PayOS production dài hạn trên môi trường deploy thật hoặc browser visual QA tự động toàn bộ viewport.
+- Chưa có chính sách/luồng refund và thu hồi quyền VIP, thao tác xóa lớp học, giới hạn số lần làm assignment, đồng bộ dictation lên server, CAPTCHA/reset password, MFA cho admin, antivirus/sanitization PDF; email thông báo bài tập/bảng tin/mời học viên qua Gmail SMTP đã được triển khai nhưng phụ thuộc cấu hình `MAIL_USERNAME`/`MAIL_PASSWORD`. Các mục chưa được chủ dự án chốt thì không tự xem là scope bắt buộc; các biện pháp security production được quy định ở docs vẫn cần đánh giá theo môi trường.
 - Diagnostic/study plan, spaced repetition, content issue queue, notification preferences và payment funnel vẫn là đề xuất, không tính là thiếu sót của scope đã chốt.
 
 ## Việc gần nhất đã sửa

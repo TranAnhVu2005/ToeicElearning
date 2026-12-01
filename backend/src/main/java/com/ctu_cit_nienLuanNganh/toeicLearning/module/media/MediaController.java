@@ -23,6 +23,10 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Controller tiếp nhận upload và phát file media (/api/media).
+ * Mặc định chỉ ADMIN hoặc TEACHER mới được tải file lên qua CloudinaryService và đăng ký vào ExamMediaAssetService.
+ */
 @RestController
 @RequestMapping("/api/media")
 @PreAuthorize("hasAnyRole('ADMIN', 'TEACHER')")
@@ -32,6 +36,12 @@ public class MediaController {
     private final ExamMediaAssetService examMediaAssetService;
     private final LoginRateLimitService rateLimitService;
 
+    /**
+     * Tải ảnh/audio lên cho đề thi hoặc lớp học (giới hạn 30 lần/IP, 20 lần/user trong cửa sổ rate limit).
+     * - privateExamMedia = true: upload ở chế độ authenticated (riêng tư cho câu hỏi/đề VIP) và lưu vết vào DB;
+     *   nếu bước lưu DB lỗi thì xóa luôn file vừa đẩy lên Cloudinary để tránh file mồ côi.
+     * - privateExamMedia = false: upload công khai (ví dụ ảnh bìa đề thi, ảnh bìa lớp học).
+     */
     @PostMapping(value = "/upload",consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ApiResponse<Map<String, String>>> uploadMedia(
             @RequestParam("file") MultipartFile file,
@@ -46,6 +56,7 @@ public class MediaController {
         rateLimitService.recordAttempt("media-upload", clientIp, currentUser.getId(), 30, 20);
         if (privateExamMedia) {
             CloudinaryService.PrivateMediaUpload uploaded = cloudinaryService.uploadPrivateExamMedia(file, folder);
+            // Trên Cloudinary, file audio được quản lý dưới resourceType = "video".
             String resourceType = folder.endsWith("/audios") ? "video" : "image";
             try {
                 examMediaAssetService.registerUpload(currentUser, uploaded, resourceType);
@@ -61,6 +72,11 @@ public class MediaController {
         return ResponseEntity.ok(ApiResponse.success("Tải lên media thành công", Map.of("url",fileUrl)));
     }
 
+    /**
+     * Phát file media lưu ở thư mục local (chỉ dùng cho media công khai khi chạy local storage).
+     * Dù gắn permitAll() để hiển thị ảnh bìa công khai, hàm vẫn trích xuất publicId và chặn cứng
+     * các file đã đăng ký deliveryType = "authenticated" để không làm lộ audio/ảnh đề thi riêng tư.
+     */
     @GetMapping("/local/**")
     @PreAuthorize("permitAll()")
     public ResponseEntity<byte[]> serveLocalMedia(HttpServletRequest request) {

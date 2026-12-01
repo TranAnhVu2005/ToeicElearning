@@ -1,3 +1,10 @@
+/**
+ * Trang Phòng thi TOEIC (route "/courses/:testId/take", hỗ trợ ?mode=fulltest|practice&parts=&time=&speed=&assignmentId=&sourceResultId=&questionIds=):
+ * - Khởi tạo hoặc khôi phục phiên làm bài ExamSession từ backend kết hợp snapshot trong sessionStorage (tải lại trang không mất bài).
+ * - Tự động lưu đáp án qua hàng đợi coalescing (queueSaveSessionAnswers) để tránh gửi chồng nhiều request PATCH song song.
+ * - Bảo vệ nộp bài idempotent bằng submissionKey (UUID v4 lưu sessionStorage) tránh chấm trùng khi mạng chậm hoặc bấm nhiều lần.
+ * - Quản lý đồng hồ đếm ngược/đếm xuôi, audio phát riêng theo từng cụm câu Listening, đánh dấu (bookmark) câu hỏi và chặn nút Back trình duyệt.
+ */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -62,7 +69,7 @@ const AUDIO_SPEED_OPTIONS = [
 ];
 const ALLOWED_AUDIO_SPEEDS = AUDIO_SPEED_OPTIONS.map((opt) => opt.value);
 
-// Compact custom audio player for the exam room
+// Trình phát audio dùng riêng cho từng cụm câu Listening (Part 1–4), giữ state tốc độ phát và vị trí tua độc lập từng cụm
 const AudioPlayerBar = ({ src, defaultPlaybackRate = 1.0 }) => {
   const audioRef = useRef(null);
   const speedMenuRef = useRef(null);
@@ -77,6 +84,7 @@ const AudioPlayerBar = ({ src, defaultPlaybackRate = 1.0 }) => {
     return ALLOWED_AUDIO_SPEEDS.includes(parsed) ? parsed : 1.0;
   });
 
+  // Đồng bộ sự kiện tiến trình phát, thời lượng và tốc độ của thẻ <audio>
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -101,6 +109,7 @@ const AudioPlayerBar = ({ src, defaultPlaybackRate = 1.0 }) => {
     };
   }, [playbackRate, src]);
 
+  // Đóng menu tốc độ phát khi bấm ra ngoài hoặc nhấn Esc
   useEffect(() => {
     if (!speedMenuOpen) return undefined;
 
@@ -339,11 +348,13 @@ const ExamTakePage = () => {
     ? questionIdsParam.split(',').map((id) => id.trim()).filter(Boolean)
     : [], [questionIdsParam]);
   const assignmentId = searchParams.get('assignmentId');
+  // Key định danh phạm vi lượt làm bài hiện tại để lưu submissionKey, tiến trình nháp và cờ hủy phiên trong sessionStorage
   const submissionStorageKey = `toeic:pending-submit:${JSON.stringify([
     testId, mode, partsParam, timeParam, assignmentId, sourceResultId, questionIdsParam,
   ])}`;
   const progressStorageKey = `${submissionStorageKey}:progress`;
   const forceRestartStorageKey = `${submissionStorageKey}:forceRestart`;
+  // Sinh hoặc đọc lại UUID submissionKey gắn với phiên làm bài để backend chống nộp trùng (idempotent)
   const [submissionKey, setSubmissionKey] = useState(null);
   const submissionKeyRef = useRef(null);
   useEffect(() => {
@@ -421,6 +432,7 @@ const ExamTakePage = () => {
   const [submissionResult, setSubmissionResult] = useState(null);
   const [reviewById, setReviewById] = useState({});
   const [submitError, setSubmitError] = useState('');
+  // Các ref phục vụ cơ chế coalescing autosave và chống nộp trùng / hủy giữa chừng
   const submitInFlightRef = useRef(false);
   const submitExamRef = useRef(null);
   const saveInFlightRef = useRef(false);
@@ -431,7 +443,7 @@ const ExamTakePage = () => {
   const [highlightContent, setHighlightContent] = useState(false);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
 
-  // 1. Fetch Test Detail & Process Questions
+  // Nếu URL có sẵn ?resultId thì chuyển thẳng sang trang kết quả thay vì giữ ở phòng thi
   useEffect(() => {
     if (searchParams.get('resultId')) {
       navigate(`/results/${searchParams.get('resultId')}`, { replace: true });
@@ -446,6 +458,7 @@ const ExamTakePage = () => {
     setIsSubmitted(false);
   }, [searchParams]);
 
+  // Bước 1: Tải chi tiết đề, chuẩn hóa/kiểm tra cấu trúc câu hỏi, rồi khởi tạo hoặc khôi phục ExamSession từ backend
   useEffect(() => {
     const fetchTest = async () => {
       setLoading(true);
@@ -629,6 +642,7 @@ const ExamTakePage = () => {
           const initialPart = visibleContexts[0]?.partNumber || targetPartNumbers[0] || 1;
           cancelRequestedRef.current = false;
 
+          // Nếu lần trước thoát giữa chừng nhưng request DELETE session bị lỗi mạng, cờ forceRestart sẽ ép tạo phiên mới
           let shouldForceRestart = false;
           try {
             shouldForceRestart = window.sessionStorage.getItem(forceRestartStorageKey) === '1';
@@ -636,6 +650,7 @@ const ExamTakePage = () => {
             shouldForceRestart = false;
           }
 
+          // Gọi POST /api/exam/sessions: backend tự trả lại phiên ACTIVE nếu user F5/quay lại (trừ khi restartActive = true)
           const sessionRequest = {
             testId,
             restartActive: shouldForceRestart,
@@ -668,6 +683,7 @@ const ExamTakePage = () => {
             storedProgress = null;
           }
 
+          // Trích xuất đáp án đã lưu trên server (nếu khôi phục phiên cũ)
           const serverAnswers = {};
           if (sessionData.resumed && sessionData.answers && typeof sessionData.answers === 'object') {
             Object.entries(sessionData.answers).forEach(([qId, ans]) => {
@@ -678,6 +694,7 @@ const ExamTakePage = () => {
             });
           }
 
+          // Trích xuất đáp án cục bộ cùng sessionId (phòng trường hợp request PATCH trước đó chưa kịp lên server khi F5)
           const localAnswers = {};
           const isSameSessionSnapshot = Boolean(storedProgress && storedProgress.sessionId === sessionData.sessionId);
           if (isSameSessionSnapshot && storedProgress.answers && typeof storedProgress.answers === 'object') {
@@ -689,6 +706,7 @@ const ExamTakePage = () => {
             });
           }
 
+          // Gộp đáp án theo độ ưu tiên: bản cục bộ mới nhất ghi đè lên bản server cùng session
           const restoredAnswers = sessionData.resumed
             ? { ...serverAnswers, ...localAnswers }
             : isSameSessionSnapshot
@@ -698,6 +716,7 @@ const ExamTakePage = () => {
           answersRef.current = restoredAnswers;
           setUserAnswers(restoredAnswers);
 
+          // Khôi phục danh sách câu đánh dấu (bookmark) và Part đang mở từ snapshot cục bộ
           const restoredFlags = new Set(
             isSameSessionSnapshot && Array.isArray(storedProgress.flaggedQuestions)
               ? storedProgress.flaggedQuestions.filter((qId) => validQuestionIdSet.has(String(qId)))
@@ -725,6 +744,7 @@ const ExamTakePage = () => {
             // ignore
           }
 
+          // Nếu có câu chọn cục bộ chưa kịp đồng bộ lên server trước khi reload thì đẩy bù ngay
           const hasUnsyncedLocalAnswers = Object.keys(restoredAnswers).some(
             (qId) => restoredAnswers[qId] !== serverAnswers[qId],
           );
@@ -738,6 +758,7 @@ const ExamTakePage = () => {
             examService.saveExamSessionAnswers(sessionData.sessionId, unsyncedList).catch(() => {});
           }
 
+          // Tính đồng hồ ban đầu theo thời gian thực trên server; nếu hết giờ khi quay lại thì tự nộp luôn
           let initialTime;
           if (isStopwatch) {
             initialTime = sessionData.resumed
@@ -778,6 +799,8 @@ const ExamTakePage = () => {
     }
   }, [testId, mode, targetPartNumbers, isStopwatch, initialMinutes, sourceResultId, practiceQuestionIds, assignmentId, progressStorageKey, forceRestartStorageKey]);
 
+  // Hàng đợi lưu nháp gộp (coalescing autosave): nếu người học bấm chọn nhiều đáp án liên tiếp,
+  // chỉ giữ trạng thái mới nhất trong pendingAnswersRef và gửi tuần tự từng PATCH một để không nghẽn hoặc lỗi race condition
   const queueSaveSessionAnswers = useCallback((sessionId, answersMap) => {
     if (!sessionId || cancelRequestedRef.current || isSubmitted) return;
     pendingAnswersRef.current = { sessionId, answersMap: { ...(answersMap || {}) } };
@@ -809,7 +832,7 @@ const ExamTakePage = () => {
     runSaveLoop();
   }, [isSubmitted]);
 
-  // Keep sessionStorage progress snapshot in sync with answers, flagged questions, and activePart
+  // Giữ snapshot trong sessionStorage luôn khớp với đáp án, câu đánh dấu (bookmark) và Part đang mở
   useEffect(() => {
     if (!examSession?.sessionId || isSubmitted || cancelRequestedRef.current) return;
     try {
@@ -828,7 +851,7 @@ const ExamTakePage = () => {
     }
   }, [examSession, userAnswers, flaggedQuestions, activePart, isSubmitted, progressStorageKey]);
 
-  // 2. Countdown or Stopwatch Timer
+  // Bước 2: Đồng hồ đếm xuôi (stopwatch) hoặc đếm ngược và tự động nộp bài khi chạm 0
   useEffect(() => {
     if (!timerActive || isSubmitted) return;
     const interval = setInterval(() => {
@@ -891,7 +914,7 @@ const ExamTakePage = () => {
     });
   };
 
-  // Toggle flag / review
+  // Đánh dấu / bỏ đánh dấu (bookmark) câu hỏi để xem lại trước khi nộp bài
   const handleToggleFlag = (qId) => {
     setFlaggedQuestions((prev) => {
       const next = new Set(prev);
@@ -926,7 +949,7 @@ const ExamTakePage = () => {
     }
   };
 
-  // Submit Exam
+  // Nộp bài thi: khóa submitInFlightRef chống bấm đúp, gửi kèm submissionKey idempotent rồi xóa sạch nháp & chuyển sang /results/:resultId
   const handleSubmitExam = useCallback(async (elapsedSeconds = null) => {
     if (submitInFlightRef.current || isSubmitted || !submissionKey
       || submissionKeyRef.current?.scope !== submissionStorageKey) return;
@@ -990,7 +1013,7 @@ const ExamTakePage = () => {
     submitExamRef.current = handleSubmitExam;
   }, [handleSubmitExam]);
 
-  // Handle user confirming exit midway — cancels active session so it will not be resumed
+  // Xác nhận thoát phòng thi giữa chừng: hủy phiên trên server (DELETE session); nếu rớt mạng thì gắn cờ forceRestart cho lần vào sau
   const handleConfirmExit = useCallback(async () => {
     cancelRequestedRef.current = true;
     pendingAnswersRef.current = null;
@@ -1016,7 +1039,7 @@ const ExamTakePage = () => {
     navigate(`/courses/${testId}`, { replace: true });
   }, [testId, submissionStorageKey, progressStorageKey, forceRestartStorageKey, examSession, navigate]);
 
-  // Flush local progress on reload/pagehide and intercept browser Back button to show exit confirmation modal
+  // Ghi nhận snapshot mới nhất trước khi reload/đóng tab và chặn nút Back trình duyệt để hiện hộp thoại xác nhận rời phòng thi
   useEffect(() => {
     if (isSubmitted) return undefined;
 

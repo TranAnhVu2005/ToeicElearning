@@ -8,7 +8,13 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
 
+/**
+ * Truy vấn trạng thái hoạt động trực tuyến gần nhất của người dùng (UserPresence).
+ * Được filter/interceptor cập nhật định kỳ để Admin theo dõi số người đang hoạt động.
+ */
 public interface UserPresenceRepository extends BaseRepository<UserPresence, String> {
+    // Upsert thời điểm hoạt động gần nhất của user bằng ON DUPLICATE KEY UPDATE (native MySQL/MariaDB):
+    // chỉ ghi đè last_seen_at khi mốc cũ đã quá refreshBefore nhằm giảm tần suất ghi DB trên mỗi request.
     @Modifying
     @Query(value = "INSERT INTO user_presence (user_id, last_seen_at) VALUES (:userId, :now) " +
             "ON DUPLICATE KEY UPDATE last_seen_at = CASE " +
@@ -17,6 +23,7 @@ public interface UserPresenceRepository extends BaseRepository<UserPresence, Str
                       @Param("now") LocalDateTime now,
                       @Param("refreshBefore") LocalDateTime refreshBefore);
 
+    // Đếm số tài khoản chưa bị khóa có hoạt động sau mốc cutoff cho thẻ chỉ số active users trên dashboard Admin.
     @Query(value = "SELECT COUNT(*) FROM user_presence p " +
             "JOIN `user` u ON u.id = p.user_id " +
             "WHERE p.last_seen_at > :cutoff AND COALESCE(u.is_locked, FALSE) = FALSE", nativeQuery = true)

@@ -5,6 +5,10 @@ import lombok.Value;
 
 import java.util.List;
 
+/**
+ * Gói dữ liệu trả về từ GET /api/exam/{testID}/dictation cho trang DictationTakePage.
+ * Gom tên đề và danh sách các cụm Listening Part 1–4 đã được kiểm tra quyền truy cập.
+ */
 @Value
 @Builder
 public class DictationResponseDTO {

@@ -1,3 +1,10 @@
+/**
+ * Thanh điều hướng chính (sticky trên cùng) dùng chung cho các trang trong layout.
+ * - Đọc user, trạng thái đăng nhập và quyền (isAdmin, isTeacher) từ AuthContext để ẩn/hiện menu phù hợp.
+ * - Hiện badge số thông báo chưa đọc (tự làm mới khi đổi trang hoặc nhận event 'toeic:notifications-updated').
+ * - Hiện popover chuỗi ngày học (Streak) và kỷ lục điểm từ thông tin user.
+ * - Gửi tín hiệu heartbeat mỗi 60 giây (khi tab đang mở) để backend ghi nhận người dùng đang trực tuyến.
+ */
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
@@ -42,7 +49,7 @@ const Navbar = () => {
   const highestStreak = Math.max(Number(user?.highestStreak) || 0, currentStreak);
   const bestScore = Number(user?.totalScore) || 0;
 
-  // Close dropdown when clicking outside
+  // Đóng dropdown tài khoản, popover streak và menu mobile khi bấm ra ngoài hoặc nhấn phím Escape
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (
@@ -76,14 +83,14 @@ const Navbar = () => {
     };
   }, []);
 
-  // Close menus after navigation
+  // Tự đóng toàn bộ menu đang mở mỗi khi người dùng chuyển sang route khác
   useEffect(() => {
     setMobileMenuOpen(false);
     setDropdownOpen(false);
     setStreakPopoverOpen(false);
   }, [location.pathname]);
 
-  // Load unread notifications
+  // Lấy số thông báo chưa đọc và nghe sự kiện đồng bộ khi NotificationsPage đánh dấu đã đọc/xóa
   useEffect(() => {
     if (!isAuthenticated) {
       setUnreadNotifications(0);
@@ -113,7 +120,7 @@ const Navbar = () => {
     };
   }, [isAuthenticated, location.pathname]);
 
-  // User heartbeat
+  // Gửi heartbeat mỗi 60 giây (và khi quay lại tab) để phục vụ thống kê người dùng đang online ở Admin
   useEffect(() => {
     if (!isAuthenticated) return undefined;
 
@@ -151,7 +158,7 @@ const Navbar = () => {
     navigate('/');
   };
 
-  // Retro navigation styles
+  // Class Tailwind dùng lại cho link desktop, link mobile và từng mục trong dropdown
   const navLinkClass = ({ isActive }) =>
     `relative inline-flex min-h-[42px] items-center justify-center
      whitespace-nowrap px-3 text-[14px] font-semibold
@@ -185,20 +192,20 @@ const Navbar = () => {
 
   return (
     <header className="sticky top-0 z-50 w-full bg-[#FFFCF8]">
-      {/* Main navbar */}
+      {/* Thanh điều hướng chính */}
       <nav
         aria-label="Điều hướng chính"
         className="border-b border-[#2A2433]/15 bg-[#FFFCF8]"
       >
         <div className="mx-auto flex min-h-[88px] w-full items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
 
-          {/* Brand + Nuna Mascot Companion Badge */}
+          {/* Logo và tên thương hiệu */}
           <div className="flex shrink-0 items-center gap-2.5">
             <Link
               to="/"
               className="group flex shrink-0 items-center gap-3 rounded-sm no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4D35C9] focus-visible:ring-offset-4"
             >
-              {/* Logo image */}
+              {/* Ảnh logo */}
               <div className="brand-logo-mark relative flex w-[88px] shrink-0 items-center justify-center overflow-hidden bg-white p-0.5 transition-colors duration-150">
                 <img
                   src={myCustomIcon}
@@ -207,7 +214,7 @@ const Navbar = () => {
                 />
               </div>
 
-              {/* Brand name */}
+              {/* Tên thương hiệu */}
               <div className="flex flex-col justify-center">
                 <span
                   className="whitespace-nowrap text-[23px] font-bold leading-tight tracking-[-0.7px] text-[#17131F]"
@@ -223,7 +230,7 @@ const Navbar = () => {
             </Link>
           </div>
 
-          {/* Desktop navigation */}
+          {/* Cụm link điều hướng trên màn hình lớn (ẩn dưới xl, chuyển vào menu mobile) */}
           <div className="hidden flex-1 items-center justify-center gap-1 xl:flex">
 
             <NavLink
@@ -302,9 +309,9 @@ const Navbar = () => {
             )}
           </div>
 
-          {/* Right actions */}
+          {/* Cụm nút bên phải: Streak, Menu tài khoản (hoặc Đăng nhập/Đăng ký) và nút mở menu mobile */}
           <div className="flex shrink-0 items-center gap-2">
-            {/* Duolingo-style Nuna Streak Pill (Authenticated users) */}
+            {/* Nút xem chuỗi ngày học (Streak) chỉ hiện khi đã đăng nhập */}
             {isAuthenticated && user && (
               <div className="relative" ref={streakRef}>
                 <button
@@ -330,7 +337,7 @@ const Navbar = () => {
                   </span>
                 </button>
 
-                {/* Streak Popover */}
+                {/* Popover tóm tắt Streak, kỷ lục ngày học và điểm TOEIC cao nhất */}
                 {streakPopoverOpen && (
                   <div
                     role="dialog"
@@ -400,7 +407,7 @@ const Navbar = () => {
 
 
 
-            {/* Authenticated user */}
+            {/* Menu tài khoản khi đã đăng nhập */}
             {isAuthenticated && user ? (
               <div
                 className="relative"
@@ -430,13 +437,13 @@ const Navbar = () => {
                   />
                 </button>
 
-                {/* Account dropdown */}
+                {/* Dropdown danh sách chức năng tài khoản và liên kết trang Quản trị (nếu là Admin) */}
                 {dropdownOpen && (
                   <div
                     className="absolute right-0 top-[calc(100%+8px)] z-50 w-[280px] border border-[#2A2433]/25 bg-[#FFFCF8] shadow-[0_4px_12px_rgba(23,19,31,0.08)]"
                     role="menu"
                   >
-                    {/* Account information */}
+                    {/* Tóm tắt tên, email và badge vai trò */}
                     <div className="border-b border-[#E5E0ED] bg-[#EEE9FF]/50 p-4">
                       <div className="flex items-center gap-3">
                         <UserAvatar
@@ -472,7 +479,7 @@ const Navbar = () => {
 
                     </div>
 
-                    {/* Account links */}
+                    {/* Danh sách link điều hướng theo vai trò */}
                     <div className="space-y-0.5 p-2">
                       <Link
                         to="/profile"
@@ -634,7 +641,7 @@ const Navbar = () => {
           </div>
         </div>
 
-        {/* Mobile navigation panel */}
+        {/* Bảng điều hướng xổ xuống trên màn hình nhỏ (< xl) */}
         <div
           id="mobile-navigation"
           aria-label="Điều hướng trên thiết bị nhỏ"
@@ -643,7 +650,7 @@ const Navbar = () => {
         >
           <div className="mx-auto max-w-[1200px] px-4 py-3 sm:px-6 lg:px-8">
 
-            {/* Mobile AI Assistant Banner */}
+            {/* Thẻ mở nhanh Trợ lý AI Nuna trên mobile */}
             <div className="mb-3 flex items-center justify-between gap-3 border border-zinc-200 bg-white p-3">
               <div className="text-xs">
                 <strong className="block font-bold text-slate-900">

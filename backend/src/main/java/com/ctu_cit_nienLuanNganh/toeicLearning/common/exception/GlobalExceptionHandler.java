@@ -22,10 +22,16 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Bộ xử lý ngoại lệ tập trung cho toàn bộ tầng REST controller.
+ * Mọi exception phát sinh trong quá trình xử lý request đều được gom về đây để quy chuẩn thành
+ * {@link ApiResponse} cùng HTTP status tương ứng, tránh rò rỉ stack trace về client.
+ */
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
-    // 0. Xử lý các lỗi định nghĩa trong lúc code (tùy theo nghiệp vụ, spring boot không biết)
+
+    // Xử lý lỗi nghiệp vụ chủ động ném ra từ service qua AppException
     @ExceptionHandler(AppException.class)
     public ResponseEntity<ApiResponse<Void>> handleAppException(AppException ex)
     {
@@ -35,17 +41,10 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
-
-
-   // 1. Xử lý lỗi validate @Valid trong Request Body/ Model Attribute
-
-    //Hết biết đường viết ngay chỗ này rồi, mai làm tiếp :))))
-    // Map<String, String> là kiểu trả về của data trong response
+    // Xử lý lỗi validate @Valid trên RequestBody/ModelAttribute, gom chi tiết từng field vào Map<field, message>
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Map<String, String>>> handleValidationException(MethodArgumentNotValidException ex)
     {
-        //Tạo một Map lưu key - value, trong đó key là trường bị lỗi, còn value là thông báo lỗi
-        // VD: (email, trường này không được để trống)
         Map<String, String> errors = new HashMap<>();
         for(FieldError fieldError: ex.getBindingResult().getFieldErrors())
         {
@@ -57,9 +56,8 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage(), errors));
     }
 
-    // 2. Xử lý lỗi validate cho @RequestParam hoặc @PathVariable trên URL
+    // Xử lý lỗi thiếu part multipart, sai tham số sort/property JPA hoặc vi phạm ràng buộc trên RequestParam/PathVariable
     @ExceptionHandler({ConstraintViolationException.class, PropertyReferenceException.class, MissingServletRequestPartException.class})
-    // Cú pháp của generic function, String thay cho T
     public ResponseEntity<ApiResponse<Void>> handleConstraintViolationException(Exception ex)
     {
         ErrorCode errorCode = ErrorCode.VALIDATION_ERROR;
@@ -67,6 +65,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
+    // Xử lý khi kích thước file hoặc request multipart vượt ngưỡng cấu hình của Spring Boot (HTTP 413)
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ApiResponse<Void>> handleMaxUploadSizeExceeded(MaxUploadSizeExceededException ex)
     {
@@ -75,7 +74,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), "Dung lượng tệp tải lên vượt quá giới hạn hệ thống cho phép."));
     }
 
-    // 3. Xử lý lỗi không tìm thấy tài nguyên
+    // Xử lý khi client gọi nhầm đường dẫn không tồn tại (404)
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiResponse<String>>handleResourceNotFoundException(NoResourceFoundException ex)
     {
@@ -84,8 +83,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage() + " tại " + ex.getResourcePath()));
     }
 
-
-    // 5. Xử lý từ chối truy cập, user truy cập api của admin
+    // Xử lý lỗi phân quyền từ @PreAuthorize ở controller (ngoài SecurityFilterChain)
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDeniedException(AccessDeniedException ex)
     {
@@ -94,7 +92,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
-    // 6. Xử lý lỗi cú pháp json từ client
+    // Xử lý lỗi JSON sai cú pháp hoặc truyền giá trị Enum không hợp lệ; riêng lỗi Enum sẽ liệt kê các giá trị đúng
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleHttpMessageNotReadableException(HttpMessageNotReadableException ex)
     {
@@ -109,7 +107,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(),message));
     }
 
-    // 7. Xử lý lỗi vi phạm ràng buộc db
+    // Xử lý lỗi trùng khóa duy nhất hoặc vi phạm ràng buộc khóa ngoại dưới tầng DB (409 Conflict)
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ApiResponse<Void>> handleDataIntergrityViolation(DataIntegrityViolationException ex)
     {
@@ -118,7 +116,7 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error(errorCode.getCode(), errorCode.getMessage()));
     }
 
-    // 8. Bắt các lỗi còn lại
+    // Bắt mọi lỗi hệ thống chưa lường trước để ghi log server và trả mã 9999 an toàn cho client
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleAllException(Exception ex){
         log.error("Unhandled Exception: ", ex);

@@ -4,8 +4,10 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.entity.User;
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.admin.dto.AdminResponseDTO;
 import org.springframework.stereotype.Component;
 
+/**
+ * Mapper chuyển đổi User entity sang AdminResponseDTO để hiển thị trong danh sách quản trị.
+ */
 @Component
-//Chuyển từ dôi tượng về json cho client
 public class AdminMapper {
     public AdminResponseDTO toDTO(User user)
     {

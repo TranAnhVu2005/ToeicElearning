@@ -23,8 +23,12 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.module.exam.request.SaveExamSessi
 
 import java.util.List;
 
+/**
+ * Interface nghiệp vụ chính của module exam, được ExamController gọi và triển khai tại ExamServiceImpl.
+ * Bao gồm 3 nhóm luồng: quản lý/hiển thị đề thi (hệ thống & lớp học), phiên làm bài/chấm điểm/xem lại, và bình luận đề.
+ */
 public interface ExamService {
-    // 1. Quản trị & Hiển thị đề thi
+    // 1. Quản trị, phân loại catalog & hiển thị đề thi (hệ thống + đề riêng của lớp)
     PageResponse<Test> getFullTest(PageParams pageParams, TestStatus status, TestCatalogCategory category, Boolean isVip);
     PageResponse<Test> getAdminTests(PageParams pageParams, TestStatus status);
     PageResponse<Test> getClassroomTests(User teacher, String classroomId, PageParams pageParams);
@@ -46,7 +50,7 @@ public interface ExamService {
     void draftTest(User admin, String testID);
     boolean deleteFullTest(User admin, String testID);
 
-    // 2. Nộp bài thi & Lịch sử làm bài (Test History & Review)
+    // 2. Phiên làm bài (ExamSession), nộp bài chấm điểm & lịch sử/xem lại kết quả
     SubmitExamResponseDTO submitExam(User currentUser, SubmitExamAnswer request);
     ExamSessionResponse startExamSession(User currentUser, StartExamSessionRequest request);
     ExamSessionResponse saveExamSessionAnswers(User currentUser, String sessionId, SaveExamSessionAnswersRequest request);
@@ -55,7 +59,7 @@ public interface ExamService {
     TestResultDetailResponseDTO getTestResultDetail(User currentUser, String resultId);
     TestResultDetailResponseDTO getAssignmentResultDetail(User teacher, String resultId);
 
-    // 3. Bình luận đề thi (Test Comments)
+    // 3. Bình luận thảo luận trên trang chi tiết đề thi
     List<CommentResponseDTO> getCommentsByTestId(String testId);
     CommentResponseDTO addComment(String testId, CreateCommentRequest request, User currentUser);
     CommentResponseDTO updateComment(String commentId, CreateCommentRequest request, User currentUser);

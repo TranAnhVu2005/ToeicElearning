@@ -1,6 +1,10 @@
 package com.ctu_cit_nienLuanNganh.toeicLearning.common.constant;
 
+/**
+ * Các hằng số trạng thái phản hồi dùng chung trong ứng dụng.
+ */
 public class StatusMessage {
+    // Chặn khởi tạo đối tượng vì chỉ dùng các hằng số static
     private StatusMessage() {}
 
     public static final String SUCCESS = "SUCCESS";

@@ -58,6 +58,13 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.repository.TestCommentRepository;
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.exam.dto.CommentResponseDTO;
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.exam.request.CreateCommentRequest;
 
+/**
+ * Lớp xử lý nghiệp vụ trung tâm của module exam (được ExamController gọi):
+ * 1. Catalog đề thi, lọc FULL/LISTENING/READING và kiểm tra quyền đề VIP / đề riêng lớp.
+ * 2. Tạo, cập nhật tại chỗ (upsertTestDetailInPlace), validate cấu trúc TOEIC Part 1–7 và xóa/lưu trữ đề.
+ * 3. Quản lý phiên làm bài (ExamSession), autosave, nộp bài idempotent, quy đổi điểm TOEIC ước tính và lịch sử/review.
+ * 4. Luyện nghe chép chính tả (Dictation Part 1–4) và bình luận thảo luận đề thi.
+ */
 @Service
 @RequiredArgsConstructor
 public class ExamServiceImpl implements ExamService {
@@ -86,6 +93,10 @@ public class ExamServiceImpl implements ExamService {
     private final PartForUserMapper partForUserMapper;
 
 
+    /**
+     * Lấy danh sách đề hệ thống cho trang Catalog công khai (chỉ đề PUBLISHED, không gồm đề riêng lớp).
+     * Lọc theo nhóm category (ALL / FULL 200 câu / LISTENING / READING), cờ isVip và từ khóa trên DB trước khi phân trang.
+     */
     public PageResponse<Test> getFullTest(PageParams pageParams, TestStatus status, TestCatalogCategory category, Boolean isVip){
         // Mặc định nếu không truyền status thì chỉ lấy các đề thi đã PUBLISHED, học viên không truy cập các bản nháp được
         if(status == null) {
@@ -99,6 +110,7 @@ public class ExamServiceImpl implements ExamService {
         return PageResponse.of(listTest);
     }
 
+    /** Lấy danh sách đề hệ thống (classroom == null) cho Admin theo trạng thái DRAFT hoặc PUBLISHED và từ khóa tìm kiếm. */
     public PageResponse<Test> getAdminTests(PageParams pageParams, TestStatus status) {
         Page<Test> listTest;
         boolean hasKeyword = pageParams.getKeyWord() != null && !pageParams.getKeyWord().isBlank();
@@ -111,6 +123,7 @@ public class ExamServiceImpl implements ExamService {
         return PageResponse.of(listTest);
     }
 
+    /** Lấy danh sách đề riêng thuộc lớp học mà giáo viên hiện tại làm chủ nhiệm. */
     @Transactional(readOnly = true)
     public PageResponse<Test> getClassroomTests(User teacher, String classroomId, PageParams pageParams) {
         Classroom classroom = requireTeacherClassroom(teacher, classroomId);
@@ -120,6 +133,7 @@ public class ExamServiceImpl implements ExamService {
         return PageResponse.of(page);
     }
 
+    /** Lấy các đề PUBLISHED có thể giao bài tập trong lớp (đề hệ thống miễn phí hoặc đề riêng của chính lớp đó). */
     @Transactional(readOnly = true)
     public PageResponse<Test> getAssignableTests(User teacher, String classroomId, PageParams pageParams) {
         Classroom classroom = requireTeacherClassroom(teacher, classroomId);
@@ -130,6 +144,7 @@ public class ExamServiceImpl implements ExamService {
         return PageResponse.of(tests);
     }
 
+    /** Trả chi tiết đề riêng của lớp (gồm câu hỏi và đáp án) để giáo viên mở trình chỉnh sửa; ký URL media private trước khi trả. */
     @Transactional(readOnly = true)
     public Test getClassroomTestDetail(User teacher, String classroomId, String testId) {
         requireTeacherClassroom(teacher, classroomId);
@@ -139,6 +154,7 @@ public class ExamServiceImpl implements ExamService {
         return test;
     }
 
+    /** Giáo viên tạo đề riêng cho lớp (mặc định isVip = false, kiểm tra quyền sở hữu media private trước khi lưu). */
     @Transactional
     public String createClassroomTest(User teacher, String classroomId, CreateTestRequest request) {
         Classroom classroom = requireTeacherClassroom(teacher, classroomId);
@@ -157,6 +173,7 @@ public class ExamServiceImpl implements ExamService {
         return savedTest.getId();
     }
 
+    /** Giáo viên cập nhật đề riêng của lớp tại chỗ (upsertTestDetailInPlace) để bảo toàn ID câu hỏi cho các bài đã nộp. */
     @Transactional
     public void updateClassroomTest(User teacher, String classroomId, String testId, CreateTestRequest request) {
         Test test = requireOwnedClassroomTest(teacher, classroomId, testId);
@@ -183,6 +200,7 @@ public class ExamServiceImpl implements ExamService {
                 "status=" + previousStatus + "->" + targetStatus);
     }
 
+    /** Chuyển đề riêng của lớp sang PUBLISHED sau khi kiểm tra tài nguyên private và tính hợp lệ nội dung TOEIC. */
     @Transactional
     public void publishClassroomTest(User teacher, String classroomId, String testId) {
         Test test = requireOwnedClassroomTest(teacher, classroomId, testId);
@@ -193,6 +211,7 @@ public class ExamServiceImpl implements ExamService {
         auditEventService.record(teacher, "CLASS_TEST_PUBLISHED", "TEST", test.getId(), "status=DRAFT->PUBLISHED");
     }
 
+    /** Xóa hẳn đề riêng của lớp nếu chưa có kết quả thi, giao dịch, bài tập giao hay phiên làm bài đang hoạt động. */
     @Transactional
     public void deleteClassroomTest(User teacher, String classroomId, String testId) {
         Test test = requireOwnedClassroomTest(teacher, classroomId, testId);
@@ -208,6 +227,7 @@ public class ExamServiceImpl implements ExamService {
         testRepository.delete(test);
     }
 
+    /** Kiểm tra quyền xem đề riêng của lớp: chỉ học viên có membership APPROVED mới được phép truy cập. */
     @Transactional(readOnly = true)
     public void requireClassroomTestAccess(Test test, User student) {
         Classroom classroom = test.getClassroom();
@@ -218,6 +238,7 @@ public class ExamServiceImpl implements ExamService {
                 .isPresent()) throw new AppException(ErrorCode.TEST_ACCESS_REQUIRED);
     }
 
+    /** Xác nhận lớp tồn tại và người gọi đúng là giáo viên chủ nhiệm có ROLE_TEACHER. */
     private Classroom requireTeacherClassroom(User teacher, String classroomId) {
         return classroomRepository.findById(classroomId)
                 .filter(classroom -> classroom.getTeacher() != null
@@ -226,12 +247,14 @@ public class ExamServiceImpl implements ExamService {
                 .orElseThrow(() -> new AppException(ErrorCode.RESOURCE_NOT_FOUND));
     }
 
+    /** Lấy đề thuộc đúng lớp và đúng giáo viên sở hữu trước khi sửa/publish/xóa. */
     private Test requireOwnedClassroomTest(User teacher, String classroomId, String testId) {
         requireTeacherClassroom(teacher, classroomId);
         return testRepository.findByIdAndClassroom_IdAndOwnerTeacher_Id(testId, classroomId, teacher.getId())
                 .orElseThrow(() -> new AppException(ErrorCode.TEST_NOT_FOUND));
     }
 
+    /** Lấy chi tiết đề cho người học vào phòng thi; kiểm tra quyền VIP/lớp học và ký URL media trước khi trả. */
     @Transactional(readOnly = true)
     public Test getTestDetail(String testID, User currentUser){
         Test test = testRepository.findById(testID).orElseThrow(() -> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -241,6 +264,7 @@ public class ExamServiceImpl implements ExamService {
         return test;
     }
 
+    /** Trả metadata và cờ quyền truy cập để UI biết người dùng được mở đề hay phải thanh toán VIP. */
     @Transactional(readOnly = true)
     public TestAccessResponse getTestAccess(String testID, User currentUser) {
         Test test = testRepository.findById(testID).orElseThrow(() -> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -262,6 +286,10 @@ public class ExamServiceImpl implements ExamService {
                 .hasAccess(hasAccess).build();
     }
 
+    /**
+     * Lấy dữ liệu luyện nghe chép chính tả (Dictation): chỉ lọc các cụm Listening Part 1–4, sắp xếp theo orderIndex
+     * và ký URL media private; không trả câu hỏi hay đáp án đúng để tránh lộ đề.
+     */
     @Transactional(readOnly = true)
     public DictationResponseDTO getDictationData(String testID, User currentUser) {
         if (currentUser == null) throw new AppException(ErrorCode.UNAUTHORIZED);
@@ -304,6 +332,7 @@ public class ExamServiceImpl implements ExamService {
                 .build();
     }
 
+    /** Suy luận số Part (1–4) từ orderIndex khi dữ liệu cụm chưa gắn rõ Part. */
     private int inferPartNumber(Integer orderIndex) {
         if (orderIndex == null || orderIndex < 1) return 0;
         if (orderIndex <= 6) return 1;
@@ -313,11 +342,13 @@ public class ExamServiceImpl implements ExamService {
         return 0;
     }
 
+    /** Xác định số Part (1–7) của một cụm câu hỏi từ tên Part hoặc suy luận theo orderIndex. */
     private int contextPartNumber(ContextQuestion context) {
         int partNumber = context.getPart() == null ? 0 : parsePartNumber(context.getPart().getNamePart());
         return partNumber >= 1 && partNumber <= 7 ? partNumber : inferPartNumber(context.getOrderIndex());
     }
 
+    /** Lấy chi tiết đề hệ thống (từ chối đề lớp) để Admin chỉnh sửa trong TestManagementPage. */
     @Transactional(readOnly = true)
     public Test getAdminTestDetail(String testID) {
         Test test = testRepository.findById(testID).orElseThrow(() -> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -326,6 +357,7 @@ public class ExamServiceImpl implements ExamService {
         return test;
     }
 
+    /** Tải nội dung 1 Part cụ thể sau khi kiểm tra quyền đề VIP/lớp học và ký URL media private. */
     @Transactional(readOnly = true)
     public PartForUserResponseDTO getPart(String testId, String partId, User currentUser){
         Test selectedTest = testRepository.findById(testId)
@@ -342,10 +374,12 @@ public class ExamServiceImpl implements ExamService {
         return partForUserMapper.toDTO(selectedTest, selectedPart, contextQuestionList );
     }
 
+    /** Ký tạm thời toàn bộ audio/ảnh private (authenticated) trong đề trước khi trả về client. */
     private void signTestMedia(Test test) {
         if (test.getContextQuestions() != null) signContextMedia(test.getContextQuestions());
     }
 
+    /** Tạo signed download URL cho các media có deliveryType = "authenticated" trên Cloudinary. */
     private void signContextMedia(List<ContextQuestion> contexts) {
         for (ContextQuestion context : contexts) {
             if ("authenticated".equals(context.getAudioDeliveryType()) && context.getAudioPublicId() != null) {
@@ -361,6 +395,10 @@ public class ExamServiceImpl implements ExamService {
 
 
 
+    /**
+     * Admin tạo đề hệ thống mới: kiểm tra ảnh bìa, quyền sở hữu media private, cấu hình giá VIP
+     * và nội dung đề (nếu xuất bản ngay) rồi lưu cây Test -> ContextQuestion -> Question.
+     */
     @Transactional
     public String createFullTest(User admin, CreateTestRequest request){
         validateCoverImageUrl(request.getCoverImageUrl());
@@ -381,6 +419,10 @@ public class ExamServiceImpl implements ExamService {
         return savedTest.getId();
     }
 
+    /**
+     * Admin cập nhật toàn bộ đề hệ thống; dọn media cũ không còn dùng và gọi upsertTestDetailInPlace
+     * để giữ nguyên ID ContextQuestion/Question, tránh làm đứt tham chiếu UserAnswer của lịch sử thi cũ.
+     */
     @Transactional
     public void updateFullTest(User admin, String testID,CreateTestRequest request)
     {
@@ -413,6 +455,10 @@ public class ExamServiceImpl implements ExamService {
                 "status=" + previousStatus + "->" + targetStatus);
     }
 
+    /**
+     * Cập nhật nhanh metadata của đề hệ thống (tên, ảnh bìa, trạng thái, cấu hình VIP) mà không cần gửi lại 200 câu hỏi.
+     * Khóa dòng Test (findForUpdateById) để tránh xung đột cập nhật đồng thời và kiểm tra lại nội dung nếu chuyển sang PUBLISHED.
+     */
     @Override
     @Transactional
     public void updateFullTestMetadata(User admin, String testID, TestMetadataRequest request) {
@@ -446,6 +492,7 @@ public class ExamServiceImpl implements ExamService {
         auditEventService.record(admin, "SYSTEM_TEST_METADATA_UPDATED", "TEST", test.getId(), "title/cover/status");
     }
 
+    /** Xóa ảnh bìa cũ trên Cloudinary nếu đã bị thay thế/gỡ bỏ và không còn đề nào khác dùng lại URL đó. */
     private void deleteReplacedCoverImageIfUnused(String testId, String previousCoverUrl, String currentCoverUrl) {
         if (previousCoverUrl == null || previousCoverUrl.isBlank()
                 || Objects.equals(previousCoverUrl, currentCoverUrl)) {
@@ -456,6 +503,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Chỉ chấp nhận URL ảnh bìa thuộc đường dẫn local media hợp lệ hoặc res.cloudinary.com của hệ thống. */
     private void validateCoverImageUrl(String imageUrl) {
         if (imageUrl == null || imageUrl.isBlank()) return;
         try {
@@ -483,6 +531,7 @@ public class ExamServiceImpl implements ExamService {
         validateVipPricing(request.getIsVip(), request.getVipPriceVnd());
     }
 
+    /** Giá đề VIP phải là số nguyên VND từ 1 đến 99.999.999; đề thường không được gửi kèm vipPriceVnd. */
     private void validateVipPricing(Boolean isVip, BigDecimal price) {
         if (Boolean.TRUE.equals(isVip)) {
             if (price == null || price.scale() > 0 || price.compareTo(BigDecimal.ONE) < 0
@@ -494,6 +543,10 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /**
+     * So sánh media trong đề cũ với request cập nhật: chỉ xóa file audio/ảnh không còn dùng nữa
+     * nếu cụm câu hỏi đó chưa có UserAnswer tham chiếu và không có câu hỏi khác dùng chung URL/publicId.
+     */
     public void deleteUnuseMedia(Test test, CreateTestRequest request){
         Set<String> newUrls = new HashSet<String>();
         if(request.getParts()!=null){
@@ -554,6 +607,7 @@ public class ExamServiceImpl implements ExamService {
                 .noneMatch(context -> publicId.equals(audio ? context.getAudioPublicId() : context.getImagePublicId()));
     }
 
+    /** Kiểm tra toàn bộ tài nguyên private và quy tắc Part 1–7 của đề hệ thống rồi chuyển sang PUBLISHED. */
     @Transactional
     public void publishTest(User admin, String testID) {
         Test test = testRepository.findById(testID).orElseThrow(()-> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -566,6 +620,10 @@ public class ExamServiceImpl implements ExamService {
                 "status=" + TestStatus.DRAFT + "->" + TestStatus.PUBLISHED);
     }
 
+    /**
+     * Kiểm tra cấu trúc đề từ CreateTestRequest trước khi cho phép xuất bản:
+     * không trùng Part, không trùng số câu, câu hỏi nằm đúng dải Part 1–7, kiểm tra Part 7 passage và đáp án A–D (Part 2 chỉ A–C).
+     */
     private void validatePublishableTest(CreateTestRequest request) {
         if (request.getParts() == null || request.getParts().isEmpty()) {
             throw new AppException(ErrorCode.TEST_CONTENT_INVALID);
@@ -613,6 +671,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Kiểm tra tính hợp lệ của entity Test đã lưu trong DB trước khi chuyển từ DRAFT sang PUBLISHED. */
     private void validatePublishableTest(Test test) {
         List<ContextQuestion> contexts = test.getContextQuestions();
         if (contexts == null || contexts.isEmpty()) throw new AppException(ErrorCode.TEST_CONTENT_INVALID);
@@ -663,6 +722,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Kiểm tra cụm Part 7 có 1–5 câu hỏi và mỗi đoạn văn tách bằng --- BÀI ĐỌC N --- đều có nội dung. */
     private void validatePart7Grouping(int startQuestionNumber, int questionCount, String paragraph) {
         if (questionCount < 1 || questionCount > 5 || isBlank(paragraph)) {
             throw new AppException(ErrorCode.TEST_CONTENT_INVALID);
@@ -681,6 +741,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Đảm bảo người tạo/sửa đề chỉ được gắn các media private (authenticated) thuộc quyền sở hữu của mình hoặc đã gắn sẵn trên đề. */
     private void validatePrivateAssets(User actor, CreateTestRequest request, Test existingTest) {
         if (request == null || request.getParts() == null) return;
         for (TestPartRequest part : request.getParts()) {
@@ -739,6 +800,7 @@ public class ExamServiceImpl implements ExamService {
                 && "authenticated".equals(deliveryType);
     }
 
+    /** Kiểm tra số lượng câu trong cụm theo từng Part: Part 1–2 (1 câu), Part 3–4 (3 câu), Part 6–7 bắt buộc có đoạn văn. */
     private void validatePublishableContext(int partNumber, String audioUrl, String imageUrl,
                                              String paragraph, int questionCount) {
         if (questionCount < 1) {
@@ -755,6 +817,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Kiểm tra câu hỏi hợp lệ: Part 3–7 đủ 4 lựa chọn (Part 6 được để trống questionContent), Part 2 chỉ nhận đáp án A/B/C. */
     private void validatePublishableQuestion(int partNumber, String content, String optionA, String optionB,
                                                String optionC, String optionD, String correctAnswer) {
         if (partNumber >= 3 && ((partNumber != 6 && isBlank(content)) || isBlank(optionA) || isBlank(optionB)
@@ -783,6 +846,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Đưa đề hệ thống về bản nháp (DRAFT) để ẩn khỏi catalog mà vẫn giữ nguyên dữ liệu lịch sử làm bài. */
     @Transactional
     public void draftTest(User admin, String testID) {
         Test test = testRepository.findById(testID).orElseThrow(()-> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -794,6 +858,11 @@ public class ExamServiceImpl implements ExamService {
                 "status=" + previousStatus + "->" + TestStatus.DRAFT);
     }
 
+    /**
+     * Xóa đề hệ thống theo chính sách an toàn dữ liệu:
+     * - Nếu đã có kết quả thi, giao dịch VIP, bài tập lớp hoặc phiên thi đang ACTIVE -> chuyển về DRAFT (trả true = ARCHIVED).
+     * - Nếu chưa có tham chiếu -> xóa phiên cũ, dọn media không còn đề khác dùng rồi xóa cứng đề (trả false = DELETED).
+     */
     @Transactional
     public boolean deleteFullTest(User admin, String testID){
         Test test = testRepository.findById(testID).orElseThrow(()-> new AppException(ErrorCode.TEST_NOT_FOUND));
@@ -818,6 +887,7 @@ public class ExamServiceImpl implements ExamService {
         return false;
     }
 
+    /** Dọn ảnh bìa và các audio/ảnh private-public của đề khi xóa cứng nếu không còn đề nào khác tham chiếu. */
     private void deleteTestMediaIfUnreferenced(Test test) {
         if (test.getId() != null && test.getCoverImageUrl() != null && !test.getCoverImageUrl().isBlank()
                 && !testRepository.existsByCoverImageUrlAndIdNot(test.getCoverImageUrl(), test.getId())) {
@@ -859,6 +929,15 @@ public class ExamServiceImpl implements ExamService {
         return contextQuestionId != null && userAnswerRepository.existsByQuestionContextQuestionId(contextQuestionId);
     }
 
+    /**
+     * Chấm điểm bài thi phía server và lưu TestResult + UserAnswer:
+     * 1. Khóa dòng User (SELECT ... FOR UPDATE) để chống nộp trùng song song cùng submissionKey.
+     * 2. Nếu submissionKey đã tồn tại với đúng user/test/assignment/sourceResult -> trả lại kết quả cũ (idempotent).
+     * 3. Khóa phiên ExamSession, kiểm tra trạng thái ACTIVE, fingerprint đề, quyền VIP/lớp và cửa sổ 2 phút grace khi hết giờ.
+     * 4. Chỉ nhận answers mới từ request nếu chưa hết giờ; nếu đã hết giờ dùng đáp án đã autosave trong session.
+     * 5. Chấm điểm từ correctAnswer trong DB: đủ 200 câu (100 Nghe + 100 Đọc) dùng bảng quy đổi ESTIMATED_SCALED, ngược lại dùng RAW_CORRECT_COUNT.
+     * 6. Gắn bài nộp vào Assignment (nếu có), chuyển session -> SUBMITTED, xóa nháp, cập nhật streak/điểm cao nhất và bắn thông báo.
+     */
     @Override
     @Transactional
     public SubmitExamResponseDTO submitExam(User currentUser, SubmitExamAnswer request) {
@@ -1075,6 +1154,7 @@ public class ExamServiceImpl implements ExamService {
         return toSubmitResponse(savedResult, lockedUser);
     }
 
+    /** Cập nhật chuỗi ngày học (currentStreak, highestStreak, lastActiveDate) và điểm Full Test cao nhất (totalScore). */
     private void updateUserProgressAfterSubmit(User user, java.time.LocalDate today, boolean fullLengthForm, int totalScore) {
         java.time.LocalDate lastActive = user.getLastActiveDate();
         int currentStreak = user.getCurrentStreak() == null ? 0 : user.getCurrentStreak();
@@ -1101,6 +1181,14 @@ public class ExamServiceImpl implements ExamService {
         userRepository.save(user);
     }
 
+    /**
+     * Bắt đầu hoặc nối tiếp phiên làm bài (ExamSession):
+     * - Khóa dòng User (findByIdWithRoleForUpdate) để tránh tạo 2 phiên ACTIVE song song cùng scopeKey.
+     * - Nếu đã có phiên ACTIVE cùng scopeKey, còn hạn, đúng fingerprint nội dung đề và restartActive=false -> khôi phục lại.
+     * - Nếu đề bị sửa (lệch fingerprint) hoặc hết hạn -> đánh dấu EXPIRED; nếu restartActive=true -> đánh dấu CANCELLED.
+     * - TTL theo từng chế độ: Full Test 122 phút (120 phút thi + 2 phút grace), luyện Part/câu sai 24 giờ,
+     *   Assignment theo latePolicy (ACCEPT_AND_MARK_LATE: deadline + 24 giờ; REJECT_AFTER_DEADLINE: deadline + 2 phút).
+     */
     @Override
     @Transactional
     public ExamSessionResponse startExamSession(User currentUser, StartExamSessionRequest request) {
@@ -1148,6 +1236,7 @@ public class ExamServiceImpl implements ExamService {
         return toSessionResponse(examSessionRepository.save(session), now, false);
     }
 
+    /** Lưu nháp đáp án khi autosave: khóa phiên (findOwnedForUpdate), kiểm tra quyền/deadline/fingerprint và chỉ nhận câu hỏi thuộc phiên. */
     @Override
     @Transactional
     public ExamSessionResponse saveExamSessionAnswers(User currentUser, String sessionId, SaveExamSessionAnswersRequest request) {
@@ -1161,6 +1250,7 @@ public class ExamServiceImpl implements ExamService {
         return toSessionResponse(session, now, true);
     }
 
+    /** Hủy phiên làm bài chưa nộp theo yêu cầu người dùng (khi xác nhận thoát phòng thi); xóa sạch dữ liệu nháp ngay lập tức. */
     @Override
     @Transactional
     public void cancelExamSession(User currentUser, String sessionId) {
@@ -1174,6 +1264,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Kiểm tra phiên đang ACTIVE khi autosave: đúng chủ sở hữu, chưa hết TTL, khớp fingerprint đề, còn quyền VIP/lớp và chưa hết giờ làm bài. */
     private void validateActiveSession(ExamSession session, User user, LocalDateTime now, boolean rejectTimeUp) {
         if (!session.getUser().getId().equals(user.getId()) || session.getStatus() != ExamSessionStatus.ACTIVE
                 || !session.getExpiresAt().isAfter(now)) throw new AppException(ErrorCode.TEST_ACCESS_REQUIRED);
@@ -1200,6 +1291,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Kiểm tra tính hợp lệ của phiên ngay trước lúc chấm điểm nộp bài (khớp fingerprint đề, quyền truy cập và chính sách hạn nộp lớp). */
     private void validateSessionForSubmit(ExamSession session, User user, LocalDateTime now) {
         if (session.getStatus() != ExamSessionStatus.ACTIVE || !session.getUser().getId().equals(user.getId())
                 || !session.getExpiresAt().isAfter(now)) throw new AppException(ErrorCode.TEST_ACCESS_REQUIRED);
@@ -1216,6 +1308,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Xác định danh sách câu hỏi mục tiêu của phiên từ DB (Assignment lấy full đề, làm lại câu sai lọc từ TestResult gốc, luyện Part lọc theo partNumbers). */
     private List<Question> resolveSessionQuestions(User user, Test test, String assignmentId, String sourceResultId,
                                                    List<Integer> partNumbers, List<String> questionIds) {
         if (assignmentId != null && (sourceResultId != null || (partNumbers != null && !partNumbers.isEmpty())))
@@ -1250,6 +1343,10 @@ public class ExamServiceImpl implements ExamService {
         return all.stream().filter(q -> parts.isEmpty() || parts.contains(getPartNumber(q))).toList();
     }
 
+    /**
+     * Khóa dòng ClassMember (findForUpdateByClassroomAndStudent) để xác minh học viên còn trạng thái APPROVED
+     * tại thời điểm làm/nộp bài tập, tránh xung đột khi giáo viên vừa chặn/xóa học viên khỏi lớp.
+     */
     private void validateAssignmentSessionAccess(User student, Assignment assignment, Test test, LocalDateTime now) {
         boolean approvedMember = classMemberRepository.findForUpdateByClassroomAndStudent(
                         assignment.getClassroom().getId(), student.getId())
@@ -1265,6 +1362,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Chuẩn hóa danh sách đáp án client gửi lên: không cho phép trùng questionId, câu hỏi ngoài phiên hoặc ký tự khác A–D. */
     private Map<String, Character> validatedAnswerMap(List<SubmitExamAnswer.SingleAnswerRequest> requestAnswers, Set<String> allowed) {
         Map<String, Character> map = new HashMap<>();
         if (requestAnswers != null) for (SubmitExamAnswer.SingleAnswerRequest answer : requestAnswers) {
@@ -1277,6 +1375,7 @@ public class ExamServiceImpl implements ExamService {
         return map;
     }
 
+    /** Sinh khóa SHA-256 định danh phạm vi phiên (test + assignment + sourceResult + chế độ timed/stopwatch + tập câu hỏi) để tìm lại đúng phiên khi reload. */
     private String sessionScopeKey(String testId, String assignmentId, String sourceId, List<Question> questions, boolean timed) {
         String raw = testId + "|" + Objects.toString(assignmentId, "") + "|" + Objects.toString(sourceId, "") + "|"
                 + (timed ? "TIMED" : "STOPWATCH") + "|"
@@ -1285,6 +1384,10 @@ public class ExamServiceImpl implements ExamService {
         catch (Exception exception) { throw new IllegalStateException(exception); }
     }
 
+    /**
+     * Tạo chữ ký SHA-256 đại diện cho toàn bộ nội dung đề (tên đề, media, đoạn văn, câu hỏi, đáp án đúng).
+     * Nếu Admin/Teacher sửa đề trong lúc học viên đang làm dở, fingerprint đổi sẽ vô hiệu hóa phiên nháp cũ để tránh chấm sai đề.
+     */
     private String testContentFingerprint(Test test) {
         StringBuilder content = new StringBuilder(Objects.toString(test.getTitleTest(), ""));
         List<ContextQuestion> contexts = test.getContextQuestions() == null ? List.of() : test.getContextQuestions().stream()
@@ -1352,6 +1455,7 @@ public class ExamServiceImpl implements ExamService {
         catch (Exception e) { throw new AppException(ErrorCode.VALIDATION_ERROR); }
     }
 
+    /** Chuyển ExamSession thành ExamSessionResponse kèm thời gian còn lại/đã qua tính từ đồng hồ server (không trả đáp án đúng). */
     private ExamSessionResponse toSessionResponse(ExamSession session, LocalDateTime now, boolean resumed) {
         LocalDateTime timedEnd = session.getDurationLimitSeconds() == null ? null
                 : session.getStartedAt().plusSeconds(session.getDurationLimitSeconds());
@@ -1390,6 +1494,7 @@ public class ExamServiceImpl implements ExamService {
                 .highestStreak(user.getHighestStreak()).build();
     }
 
+    /** Kiểm tra quyền truy cập đề hệ thống/lớp: đề VIP cần TestEntitlement (giữ vĩnh viễn kể cả khi đề bị gỡ khỏi catalog). */
     private void requireTestAccess(Test test, User currentUser) {
         if (test.getClassroom() != null
                 && (test.getStatus() != TestStatus.PUBLISHED || Boolean.TRUE.equals(test.getIsVip()))) {
@@ -1407,6 +1512,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Lấy lịch sử làm bài của người dùng hiện tại (lọc theo testId nếu truyền), sắp xếp mới nhất trước. */
     @Override
     @Transactional
     public List<TestHistoryResponseDTO> getTestHistory(User currentUser, String testId) {
@@ -1428,6 +1534,7 @@ public class ExamServiceImpl implements ExamService {
                 .createdAt(result.getCreatedAt()).build()).collect(Collectors.toList());
     }
 
+    /** Đọc chi tiết bài làm đã nộp của chính người dùng (gồm đáp án đúng, giải thích, transcript để review). */
     @Override
     @Transactional
     public TestResultDetailResponseDTO getTestResultDetail(User currentUser, String resultId) {
@@ -1436,6 +1543,7 @@ public class ExamServiceImpl implements ExamService {
         return toResultDetail(result);
     }
 
+    /** Cho phép giáo viên chủ nhiệm xem chi tiết bài làm của học viên đã nộp vào bài tập thuộc lớp mình. */
     @Override
     @Transactional
     public TestResultDetailResponseDTO getAssignmentResultDetail(User teacher, String resultId) {
@@ -1453,6 +1561,7 @@ public class ExamServiceImpl implements ExamService {
         return toResultDetail(result);
     }
 
+    /** Ghép danh sách UserAnswer cùng ngữ cảnh và signed URL media thành payload review chi tiết. */
     private TestResultDetailResponseDTO toResultDetail(TestResult result) {
         String resultId = result.getId();
         List<TestResultDetailResponseDTO.QuestionReviewDTO> reviews = userAnswerRepository
@@ -1506,6 +1615,7 @@ public class ExamServiceImpl implements ExamService {
                 : context.getImageUrl();
     }
 
+    // Bảng quy đổi điểm ước tính Listening (index 0..100 câu đúng -> 5..495 điểm); chỉ dùng cho Full Test 200 câu
     private static final int[] LISTENING_SCORE_TABLE = {
             5,   15,  20,  25,  30,  35,  40,  45,  50,  55,
             60,  65,  70,  75,  80,  85,  90,  95,  100, 105,
@@ -1520,6 +1630,7 @@ public class ExamServiceImpl implements ExamService {
             495
     };
 
+    // Bảng quy đổi điểm ước tính Reading (index 0..100 câu đúng -> 5..495 điểm); chỉ dùng cho Full Test 200 câu
     private static final int[] READING_SCORE_TABLE = {
             5,   5,   5,   10,  15,  20,  25,  30,  35,  40,
             45,  50,  55,  60,  65,  70,  75,  80,  85,  90,
@@ -1544,6 +1655,7 @@ public class ExamServiceImpl implements ExamService {
         return READING_SCORE_TABLE[clamped];
     }
 
+    /** Xác định nhãn loại điểm (ESTIMATED_SCALED cho Full Test 200 câu hoặc RAW_CORRECT_COUNT cho luyện tập). */
     private String scoreType(TestResult result) {
         if (result.getScoreType() != null && !result.getScoreType().isBlank()) return result.getScoreType();
         return result.getTotalCount() != null && result.getTotalCount() == 200
@@ -1559,6 +1671,11 @@ public class ExamServiceImpl implements ExamService {
                 : String.format("%d:%02d", minutes, remainder);
     }
 
+    /**
+     * Cập nhật cây ContextQuestion -> Question tại chỗ theo từng Part và thứ tự cũ/mới:
+     * - Ghi đè lên bản ghi cũ để giữ nguyên ID Question/ContextQuestion cho các UserAnswer đã lưu trước đó.
+     * - Chỉ xóa câu hỏi/cụm dư thừa nếu chưa từng có UserAnswer lịch sử nào tham chiếu tới.
+     */
     private void upsertTestDetailInPlace(Test savedTest, CreateTestRequest request) {
         if (request.getParts() == null) return;
         List<ContextQuestion> existingContexts = savedTest.getContextQuestions() == null
@@ -1718,6 +1835,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Lưu mới toàn bộ cấu trúc Part -> ContextQuestion -> Question khi tạo đề lần đầu (nếu là private media thì không lưu URL trực tiếp). */
     public void saveTestDetail(Test savedTest, CreateTestRequest request)
     {
         int globalQuestionCounter = 1;
@@ -1814,6 +1932,7 @@ public class ExamServiceImpl implements ExamService {
         };
     }
 
+    /** Lấy danh sách bình luận công khai của một đề thi (kèm thông tin user và role). */
     @Override
     @Transactional(readOnly = true)
     public List<CommentResponseDTO> getCommentsByTestId(String testId) {
@@ -1824,6 +1943,7 @@ public class ExamServiceImpl implements ExamService {
         return comments.stream().map(this::mapToCommentResponse).collect(Collectors.toList());
     }
 
+    /** Thêm bình luận mới cho đề thi; kiểm tra user không bị khóa trước khi lưu vào bảng test_comment. */
     @Override
     @Transactional
     public CommentResponseDTO addComment(String testId, CreateCommentRequest request, User currentUser) {
@@ -1852,6 +1972,7 @@ public class ExamServiceImpl implements ExamService {
         return mapToCommentResponse(saved);
     }
 
+    /** Sửa nội dung bình luận (chỉ tác giả hoặc ROLE_ADMIN; tài khoản bị khóa bị từ chối). */
     @Override
     @Transactional
     public CommentResponseDTO updateComment(String commentId, CreateCommentRequest request, User currentUser) {
@@ -1884,6 +2005,7 @@ public class ExamServiceImpl implements ExamService {
         return mapToCommentResponse(updated);
     }
 
+    /** Xóa bình luận (tác giả hoặc ROLE_ADMIN); nếu ADMIN xóa bài của người khác thì gửi thông báo kiểm duyệt COMMENT_MODERATED. */
     @Override
     @Transactional
     public void deleteComment(String commentId, User currentUser) {
@@ -1916,6 +2038,7 @@ public class ExamServiceImpl implements ExamService {
         }
     }
 
+    /** Chuyển TestComment sang CommentResponseDTO và gắn cờ isOfficial cho ADMIN/TEACHER. */
     private CommentResponseDTO mapToCommentResponse(TestComment comment) {
         User u = comment.getUser();
         String roleName = (u != null && u.getRole() != null) ? u.getRole().getRoleName() : "ROLE_USER";

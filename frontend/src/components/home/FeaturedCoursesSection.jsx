@@ -1,3 +1,8 @@
+/**
+ * Khối "NEWS" trên trang chủ (HomePage), gọi GET /api/exam để lấy 2 đề thi mới nhất đang PUBLISHED.
+ * Nếu gọi API lỗi hoặc không có đề nào: khi lỗi hiện khung thông báo kèm link mở kho đề (/courses),
+ * còn khi tải thành công nhưng danh sách rỗng thì ẩn luôn section để trang chủ không bị khoảng trống.
+ */
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Clock3, Layers } from 'lucide-react';
@@ -8,6 +13,7 @@ const FeaturedCoursesSection = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  // Dùng cờ active để hủy cập nhật state nếu người dùng chuyển trang trước khi request hoàn tất
   useEffect(() => {
     let active = true;
     examService.getTests(1, 2, '', 'createdAt', 'DESC', 'PUBLISHED')
@@ -20,6 +26,7 @@ const FeaturedCoursesSection = () => {
     return () => { active = false; };
   }, []);
 
+  // Không render section nếu tải xong mà chưa có đề công khai nào
   if (!loading && !error && tests.length === 0) return null;
 
   return (

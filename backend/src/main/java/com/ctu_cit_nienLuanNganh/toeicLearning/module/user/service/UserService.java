@@ -6,6 +6,10 @@ import com.ctu_cit_nienLuanNganh.toeicLearning.module.user.request.UserChangePas
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.user.request.UserUpdateProfileRequest;
 import com.ctu_cit_nienLuanNganh.toeicLearning.module.user.request.SetLocalPasswordRequest;
 
+/**
+ * Interface nghiệp vụ hồ sơ và bảo mật tài khoản cá nhân,
+ * được UserController gọi và triển khai trong UserServiceImpl.
+ */
 public interface UserService {
     UserResponseDTO viewProfile(User u);
     UserResponseDTO updateProfile(User u, UserUpdateProfileRequest request);

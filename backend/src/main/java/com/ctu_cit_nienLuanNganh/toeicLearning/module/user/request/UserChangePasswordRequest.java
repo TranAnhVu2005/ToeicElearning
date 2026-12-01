@@ -5,6 +5,9 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * Request body cho API POST /api/user/changepassword của tài khoản đã có mật khẩu cục bộ.
+ */
 @Getter
 @Setter
 public class UserChangePasswordRequest {

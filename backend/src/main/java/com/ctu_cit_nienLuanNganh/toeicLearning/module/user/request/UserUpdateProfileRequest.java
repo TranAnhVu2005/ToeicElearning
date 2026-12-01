@@ -7,6 +7,10 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.web.multipart.MultipartFile;
 
+/**
+ * Form dữ liệu multipart cho API PATCH /api/user/updateprofile (hứng qua @ModelAttribute);
+ * các trường đều tùy chọn, chỉ trường nào khác null/blank mới được cập nhật.
+ */
 @Getter
 @Setter
 public class UserUpdateProfileRequest {

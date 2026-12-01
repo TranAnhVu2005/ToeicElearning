@@ -1,3 +1,9 @@
+/**
+ * Trang kết quả thanh toán PayOS (route "/payment/result"):
+ * tiếp nhận URL redirect từ PayOS (kèm txnRef/orderCode), nhưng không tin tham số URL
+ * mà polling lên backend (tối đa 12 lần, mỗi 5 giây) để đối soát trạng thái thật từ Webhook/PayOS API,
+ * dùng chung cho cả luồng mua đề VIP và nộp phí đăng ký giáo viên.
+ */
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BadgeCheck, CircleAlert, Clock3, CreditCard, RefreshCw } from 'lucide-react';
@@ -13,6 +19,7 @@ const PaymentResultPage = () => {
   const [checking, setChecking] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
 
+  // Kiểm tra định dạng mã giao dịch và polling trạng thái thật từ server (tối đa 12 lần × 5 giây)
   useEffect(() => {
     if (verification === 'invalid' || !/^([a-f\d]{32}|\d{1,16})$/i.test(transactionReference)) {
       setError('Không xác minh được thông tin điều hướng thanh toán. Hãy xem trạng thái từ hồ sơ của bạn.');
@@ -29,6 +36,7 @@ const PaymentResultPage = () => {
         if (response.code === 1000 && response.data) {
           setPayment(response.data);
           setError('');
+          // Dừng polling ngay khi giao dịch đã thoát trạng thái PENDING
           if (response.data.status !== 'PENDING') {
             setChecking(false);
             return;
@@ -52,6 +60,7 @@ const PaymentResultPage = () => {
   const failed = payment?.status === 'FAILED' || payment?.status === 'EXPIRED';
   const cancelled = payment?.status === 'CANCELLED' || (!success && cancelParam === 'true');
   const vipPurchase = payment?.productType === 'TEST_VIP';
+  // Cho phép người dùng kích hoạt lại vòng polling thủ công nếu webhook về chậm
   const retryVerification = () => {
     setPayment(null);
     setError('');

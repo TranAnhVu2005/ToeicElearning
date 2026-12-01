@@ -17,6 +17,9 @@ import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 
+/**
+ * Triển khai nghiệp vụ quản lý tài khoản người dùng của Admin (AdminController -> AdminServiceImpl -> UserRepository).
+ */
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -25,14 +28,18 @@ public class AdminServiceImpl implements AdminService{
     private final AdminMapper adminMapper;
     private final AuditEventService auditEventService;
 
+    // Lấy danh sách user theo phân trang và từ khóa tìm kiếm (fetch kèm role để tránh N+1)
     @Override
     public PageResponse<AdminResponseDTO> getAllUsers(PageParams pageParams) {
-        Page<User> userPage = userRepository.findAllUsersWithRole(pageParams.getKeyWord(), pageParams.toPageable()); // Trả về request của client
+        Page<User> userPage = userRepository.findAllUsersWithRole(pageParams.getKeyWord(), pageParams.toPageable());
         Page<AdminResponseDTO> dtoPage = userPage.map(adminMapper::toDTO);
-        // Tương đương Page<AdminResponseDTO> dtoPage = userPage.map(user -> adminMapper.toDTO(user));
         return PageResponse.of(dtoPage);
     }
 
+    // Khóa hoặc mở khóa tài khoản user:
+    // - Dùng SELECT ... FOR UPDATE tránh race condition nếu nhiều admin thao tác cùng lúc
+    // - Chặn admin tự khóa chính mình
+    // - Khi đổi trạng thái khóa sẽ tăng authVersion để vô hiệu hóa ngay mọi JWT đang lưu ở client, rồi ghi audit log
     @Override
     public AdminResponseDTO lockUser(User currentUser, LockUserRequest request) {
         User targetUser = userRepository.findByIdWithRoleForUpdate(request.getUserId())

@@ -32,6 +32,15 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+/**
+ * Service trung tâm quản lý upload, ký URL tải xuống ngắn hạn và dọn asset trên Cloudinary
+ * (kèm phương án lưu tạm cục bộ {@code uploads/} khi gặp sự cố mạng/DNS với media thường).
+ *
+ * Phân tách 3 nhóm lưu trữ rõ ràng:
+ * 1) Ảnh/audio công khai (avatar, ảnh bìa đề, media đề miễn phí): {@code resource_type} là {@code image}/{@code video}.
+ * 2) Tài liệu/bài nộp PDF trong lớp học: {@code resource_type="raw"}, {@code type="private"}, ký link hết hạn sau 5 phút (300 giây).
+ * 3) Media đề thi riêng tư/trả phí: {@code type="authenticated"}, ký link hết hạn sau 2 giờ (7200 giây).
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -43,7 +52,9 @@ public class CloudinaryService {
     private static final long MAX_IMAGE_BYTES = 5L * 1024 * 1024;
     private static final long MAX_AUDIO_BYTES = 20L * 1024 * 1024;
     private static final long MAX_CLASS_PDF_BYTES = 10L * 1024 * 1024;
+    // Thời hạn link tải PDF lớp học: 5 phút
     private static final long PRIVATE_DOWNLOAD_TTL_SECONDS = 300;
+    // Thời hạn link media đề thi riêng tư/VIP: 2 giờ (đủ thời lượng làm bài Full Test 120 phút)
     private static final long EXAM_MEDIA_DOWNLOAD_TTL_SECONDS = 7200;
     private final Cloudinary cloudinary;
 
@@ -56,6 +67,11 @@ public class CloudinaryService {
     @Value("${cloudinary.api-secret}")
     private String apiSecret;
 
+    /**
+     * Upload ảnh hoặc audio công khai lên Cloudinary (ví dụ avatar, ảnh bìa, media đề miễn phí).
+     * Kiểm tra định dạng/magic bytes qua {@link #validateUpload}, thử lại 1 lần nếu lỗi mạng/DNS,
+     * và nếu vẫn mất kết nối mạng thì fallback lưu file vào thư mục {@code uploads/} local.
+     */
     public String uploadFile(MultipartFile file, String folder) {
         requireCloudinaryConfiguration();
         if(file == null || file.isEmpty()){
@@ -66,6 +82,7 @@ public class CloudinaryService {
         try{
             Map<?,?> params = ObjectUtils.asMap(
                     "folder", folder,
+                    // Cloudinary gộp audio vào resource_type "video"
                     "resource_type", folder.endsWith("/audios") ? "video" : "image"
             );
 
@@ -94,6 +111,7 @@ public class CloudinaryService {
         }
     }
 
+    // Thử upload tối đa 2 lần nếu gặp lỗi mạng hoặc DNS tạm thời
     private Map<?, ?> uploadWithRetry(byte[] bytes, Map<?, ?> params) throws Exception {
         Exception lastException = null;
         for (int attempt = 1; attempt <= 2; attempt++) {
@@ -109,6 +127,7 @@ public class CloudinaryService {
         throw lastException;
     }
 
+    // Duyệt chuỗi cause tối đa 5 tầng để nhận diện lỗi kết nối mạng, timeout hoặc DNS
     private boolean isNetworkOrDnsFailure(Throwable throwable) {
         Throwable current = throwable;
         for (int depth = 0; current != null && depth < 5; depth++, current = current.getCause()) {
@@ -127,6 +146,7 @@ public class CloudinaryService {
         return false;
     }
 
+    // Lưu dự phòng file vào thư mục uploads/ local khi mất mạng/DNS tới Cloudinary
     private String saveLocalMediaFallback(byte[] bytes, String folder) {
         try {
             String ext = detectExtension(bytes, folder.endsWith("/audios"));
@@ -147,6 +167,7 @@ public class CloudinaryService {
         }
     }
 
+    // Suy ra phần mở rộng chuẩn từ magic bytes thay vì tin tên file gốc của client
     private String detectExtension(byte[] bytes, boolean audio) {
         if (audio) {
             if (isWav(bytes)) return "wav";
@@ -159,6 +180,7 @@ public class CloudinaryService {
         return "jpg";
     }
 
+    // Tạo URL công khai trỏ tới endpoint phục vụ media cục bộ (/api/media/local/...)
     public String buildLocalMediaUrl(String relativePath) {
         try {
             return ServletUriComponentsBuilder.fromCurrentContextPath()
@@ -170,6 +192,7 @@ public class CloudinaryService {
         }
     }
 
+    // Giải quyết đường dẫn file cục bộ theo whitelist regex và chặn path traversal (..)
     public Path resolveLocalMediaFile(String relativePath) {
         if (relativePath == null || !relativePath.startsWith(APP_FOLDER_PREFIX)
                 || !relativePath.matches("Resource/toeic-learning/[A-Za-z0-9/_-]+\\.(jpg|png|mp3|wav|m4a)")
@@ -199,6 +222,7 @@ public class CloudinaryService {
         return value != null && !value.isBlank();
     }
 
+    // Phân loại nguyên nhân lỗi Cloudinary để ghi log chẩn đoán mà không lộ secret
     private String classifyCloudinaryFailure(Exception exception) {
         Throwable current = exception;
         for (int depth = 0; current != null && depth < 4; depth++, current = current.getCause()) {
@@ -224,6 +248,10 @@ public class CloudinaryService {
         return "provider_or_network_error";
     }
 
+    /**
+     * Upload tài liệu hoặc bài nộp PDF của lớp học lên Cloudinary dưới dạng {@code resource_type=raw, type=private}.
+     * Sau khi upload, kiểm tra lại metadata trả về đúng là private raw asset trong đúng folder; nếu lệch thì xóa ngay.
+     */
     public PrivatePdfUpload uploadPrivateClassPdf(MultipartFile file, String folder) {
         requireCloudinaryConfiguration();
         byte[] bytes = readAndValidateClassPdf(file, folder);
@@ -257,6 +285,7 @@ public class CloudinaryService {
         }
     }
 
+    // Xóa PDF lớp học trên Cloudinary theo publicId (bắt buộc khớp mẫu folder classroom)
     public void deletePrivateClassPdf(String publicId) {
         if (publicId == null || !publicId.matches(
                 "Resource/toeic-learning/classrooms/[A-Za-z0-9-]{1,64}/(materials|submissions/[A-Za-z0-9-]{1,64})/[A-Za-z0-9_-]{1,120}\\.pdf")) {
@@ -265,6 +294,7 @@ public class CloudinaryService {
         destroyAsset(publicId, "raw", "private");
     }
 
+    // Dọn PDF âm thầm khi rollback DB hoặc xóa lớp/bài tập mà không ném lỗi ra ngoài
     public void deletePrivateClassPdfQuietly(String publicId) {
         if (publicId == null || publicId.isBlank()) return;
         if (!publicId.matches(
@@ -275,6 +305,10 @@ public class CloudinaryService {
         destroyAsset(publicId, "raw", "private");
     }
 
+    /**
+     * Upload ảnh/audio cho đề thi VIP hoặc đề riêng tư dưới dạng {@code type=authenticated}.
+     * Trả về kèm một signed URL tạm (hết hạn sau 2 giờ) để frontend xem ngay khi cần.
+     */
     public PrivateMediaUpload uploadPrivateExamMedia(MultipartFile file, String folder) {
         requireCloudinaryConfiguration();
         if (file == null || file.isEmpty()) {
@@ -313,6 +347,7 @@ public class CloudinaryService {
         }
     }
 
+    // Ký URL tạm có thời hạn 2 giờ (7200 giây) cho ảnh/audio đề thi ở chế độ authenticated
     public PrivateDownload createPrivateExamMediaDownload(String publicId, String format, String resourceType) {
         requireCloudinaryConfiguration();
         if (publicId == null || !publicId.matches("Resource/toeic-learning/exams/[A-Za-z0-9/_-]{1,180}")
@@ -331,6 +366,7 @@ public class CloudinaryService {
         }
     }
 
+    // Xóa media đề thi authenticated trên Cloudinary (đồng thời dọn bản local nếu từng rơi vào fallback)
     public void deletePrivateExamMedia(String publicId, String resourceType) {
         if (publicId == null || !publicId.matches("Resource/toeic-learning/exams/[A-Za-z0-9/_-]{1,180}")
                 || !("image".equals(resourceType) || "video".equals(resourceType))) {
@@ -345,6 +381,7 @@ public class CloudinaryService {
         destroyAsset(publicId, resourceType, "authenticated");
     }
 
+    // Gọi API destroy của Cloudinary kèm invalidate CDN cache
     private void destroyAsset(String publicId, String resourceType, String deliveryType) {
         try { cloudinary.uploader().destroy(publicId, ObjectUtils.asMap(
                 "resource_type", resourceType, "type", deliveryType, "invalidate", true));
@@ -353,10 +390,15 @@ public class CloudinaryService {
 
     public record PrivateMediaUpload(String url, String publicId, String format, String deliveryType) { }
 
+    // Tạo link tải PDF private mặc định dạng đính kèm (attachment=true)
     public PrivateDownload createPrivateRawDownload(String publicId, String format) {
         return createPrivateRawDownload(publicId, format, true);
     }
 
+    /**
+     * Ký URL tải hoặc xem trước PDF lớp học ({@code raw/private}) với thời hạn 5 phút (300 giây).
+     * {@code attachment=false} để trình duyệt mở xem trước inline, {@code true} để tải về máy.
+     */
     public PrivateDownload createPrivateRawDownload(String publicId, String format, boolean attachment) {
         requireCloudinaryConfiguration();
         if (publicId == null || publicId.isBlank() || publicId.length() > 512 || !"pdf".equalsIgnoreCase(format)) {
@@ -376,6 +418,11 @@ public class CloudinaryService {
         }
     }
 
+    /**
+     * Đọc và kiểm tra file PDF nộp bài/tài liệu lớp:
+     * - Giới hạn dung lượng tối đa 10 MB và đúng mẫu thư mục classroom.
+     * - Kiểm tra header magic bytes "%PDF-" và marker kết thúc "%%EOF" trong 2 KB cuối file.
+     */
     private byte[] readAndValidateClassPdf(MultipartFile file, String folder) {
         if (file == null || file.isEmpty()) throw new AppException(ErrorCode.FILE_NOT_FOUND);
         if (folder == null || folder.length() > 240
@@ -385,6 +432,7 @@ public class CloudinaryService {
         }
         try {
             byte[] bytes = file.getBytes();
+            // Magic bytes của PDF: "%PDF-" (0x25 0x50 0x44 0x46 0x2D)
             if (bytes.length < 10 || !startsWith(bytes, 0x25, 0x50, 0x44, 0x46, 0x2D)) {
                 throw new AppException(ErrorCode.VALIDATION_ERROR);
             }
@@ -405,6 +453,7 @@ public class CloudinaryService {
         }
     }
 
+    // Làm sạch tên file gốc (loại ký tự đường dẫn, ký tự điều khiển và cắt ngắn tối đa 180 ký tự)
     private String sanitizeFileName(String fileName) {
         if (fileName == null || fileName.isBlank()) return "Tai-lieu.pdf";
         String sanitized = fileName.replace('\\', '_').replace('/', '_').replaceAll("[\\p{Cntrl}]", "_").trim();
@@ -415,6 +464,11 @@ public class CloudinaryService {
     public record PrivatePdfUpload(String secureUrl, String publicId, long sizeBytes, String originalFileName) { }
     public record PrivateDownload(String url, long expiresAt) { }
 
+    /**
+     * Kiểm tra an toàn cho file ảnh (<= 5 MB) và audio (<= 20 MB) trước khi upload:
+     * - Bắt buộc folder thuộc APP_FOLDER_PREFIX và không chứa ".." hay "//".
+     * - Kiểm tra nội dung thật qua magic bytes/parser thay vì tin đuôi file hay Content-Type.
+     */
     private byte[] validateUpload(MultipartFile file, String folder) {
         if (folder == null || folder.length() > 240 || !folder.startsWith(APP_FOLDER_PREFIX)
                 || !folder.matches("[A-Za-z0-9/_-]+") || folder.contains("..")
@@ -444,6 +498,7 @@ public class CloudinaryService {
         }
     }
 
+    // Kiểm tra MP3: nhảy qua ID3v2 tag (nếu có) rồi quét tìm MPEG audio frame sync header hợp lệ
     private boolean isMp3(byte[] bytes) {
         int frameOffset = 0;
         if (startsWith(bytes, 0x49, 0x44, 0x33)) {
@@ -469,6 +524,7 @@ public class CloudinaryService {
         return false;
     }
 
+    // Kiểm tra WAV: xác thực header RIFF/WAVE, đối chiếu kích thước và phải có cả chunk "fmt " lẫn "data"
     private boolean isWav(byte[] bytes) {
         if (bytes.length < 44 || !asciiAt(bytes, 0, "RIFF") || !asciiAt(bytes, 8, "WAVE")) return false;
         long declaredSize = (bytes[4] & 0xFFL) | ((bytes[5] & 0xFFL) << 8)
@@ -490,6 +546,7 @@ public class CloudinaryService {
         return hasFormat && hasAudioData;
     }
 
+    // Kiểm tra M4A: khớp hộp "ftyp" với brand M4A/M4B và có track âm thanh ("hdlr" -> "soun")
     private boolean isM4a(byte[] bytes) {
         if (bytes.length < 12 || !asciiAt(bytes, 4, "ftyp")) return false;
         String brand = new String(bytes, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
@@ -506,6 +563,10 @@ public class CloudinaryService {
         return false;
     }
 
+    /**
+     * Kiểm tra ảnh JPEG/PNG thực sự: đối chiếu magic bytes, giải mã thử bằng {@link ImageIO}
+     * và chặn ảnh quá khổ (> 8000px mỗi cạnh hoặc > 20 triệu pixel) để chống image bomb tràn RAM.
+     */
     private boolean isDecodableJpegOrPng(byte[] bytes) {
         boolean jpeg = startsWith(bytes, 0xFF, 0xD8, 0xFF);
         boolean png = startsWith(bytes, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
@@ -549,6 +610,10 @@ public class CloudinaryService {
         return true;
     }
 
+    /**
+     * Dọn tệp media theo URL khi người dùng đổi avatar hoặc admin xóa/thay media đề thi.
+     * Hỗ trợ xóa cả file lưu cục bộ (local fallback) lẫn asset trên Cloudinary thuộc đúng cloudName của app.
+     */
     public boolean deleteFileByUrl(String fileUrl) {
         if (fileUrl != null && fileUrl.contains("/api/media/local/Resource/toeic-learning/")) {
             int marker = fileUrl.indexOf("/api/media/local/");
@@ -579,6 +644,11 @@ public class CloudinaryService {
         }
     }
 
+    /**
+     * Trích xuất {@code public_id} từ URL Cloudinary và xác minh nghiêm ngặt:
+     * phải là {@code https://res.cloudinary.com/<cloudName>/...} và nằm trong thư mục
+     * {@code Resource/toeic-learning/} để tránh bị lợi dụng xóa nhầm asset bên ngoài.
+     */
     private String extractOwnedPublicId(String fileUrl) {
         if (fileUrl == null || fileUrl.isBlank()) return null;
         try {

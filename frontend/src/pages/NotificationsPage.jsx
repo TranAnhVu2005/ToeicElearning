@@ -1,3 +1,8 @@
+/**
+ * Trang Hộp thư thông báo (route "/notifications"):
+ * kết nối notificationService để lọc thông báo theo 6 danh mục và trạng thái chưa đọc,
+ * đồng bộ số lượng chưa đọc/tổng số, đánh dấu đã đọc và xóa từng mục hoặc dọn các mục đã đọc.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -159,6 +164,7 @@ const TYPE_METADATA = {
   },
 };
 
+// Chuẩn hóa timestamp từ server: nếu chuỗi ngày không kèm offset thì gắn +07:00 để không bị lệch theo múi giờ máy người dùng
 const parseHcmTimestamp = (rawValue) => {
   if (!rawValue) return null;
   if (rawValue instanceof Date) return Number.isNaN(rawValue.getTime()) ? null : rawValue;
@@ -167,11 +173,10 @@ const parseHcmTimestamp = (rawValue) => {
   const hasOffset = /[zZ]|[+-]\d{2}:?\d{2}$/.test(text);
   const normalized = hasOffset ? text : `${text.replace(' ', 'T')}+07:00`;
   const parsed = new Date(normalized);
-  if (!Number.isNaN(parsed.getTime())) return parsed;
-  const fallback = new Date(text);
-  return Number.isNaN(fallback.getTime()) ? null : fallback;
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
 };
 
+// Định dạng thời gian hiển thị vừa theo giờ VN (Asia/Ho_Chi_Minh) vừa theo mốc tương đối ("5 phút trước")
 const formatNotificationTimestamp = (rawValue) => {
   const date = parseHcmTimestamp(rawValue);
   if (!date) return { absolute: '', relative: '' };
@@ -241,6 +246,7 @@ const NotificationsPage = () => {
   const [error, setError] = useState('');
   const [toast, setToast] = useState(null);
 
+  // Bộ đếm requestIdRef giúp bỏ qua kết quả từ các request cũ nếu người dùng đổi bộ lọc/trang liên tục
   const requestIdRef = useRef(0);
 
   useEffect(() => {
@@ -249,6 +255,7 @@ const NotificationsPage = () => {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  // Tải song song danh sách thông báo theo bộ lọc và bộ đếm chưa đọc/tổng số
   const fetchNotifications = useCallback(async ({
     targetCategory = category,
     targetUnreadOnly = unreadOnly,
@@ -272,6 +279,7 @@ const NotificationsPage = () => {
         notificationService.getUnreadCount(),
       ]);
 
+      // Nếu đã có request mới hơn được gửi đi thì bỏ qua response cũ này
       if (reqId !== requestIdRef.current) return;
 
       if (listResponse?.code === 1000) {
@@ -327,6 +335,7 @@ const NotificationsPage = () => {
     setPage(1);
   };
 
+  // Đánh dấu một thông báo đã đọc (cập nhật lạc quan trên UI trước để phản hồi tức thì)
   const handleMarkRead = async (notificationId, { silentToast = false } = {}) => {
     if (!notificationId) return;
     setActionBusyId(notificationId);
@@ -379,6 +388,7 @@ const NotificationsPage = () => {
     }
   };
 
+  // Xóa một thông báo; nếu đó là mục cuối cùng của trang > 1 thì tự lùi về trang trước
   const handleDeleteNotification = async (notificationId) => {
     if (!notificationId) return;
     setActionBusyId(notificationId);

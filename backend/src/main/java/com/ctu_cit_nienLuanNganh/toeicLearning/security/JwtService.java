@@ -14,15 +14,23 @@ import java.util.Base64;
 import java.util.Date;
 import java.util.function.Function;
 
+/**
+ * Service tạo và xác thực JWT (thuật toán HS256) cho luồng đăng nhập và {@link JwtAuthenticationFilter}.
+ * Ngoài {@code subject} là {@code user.id} và hạn dùng, mỗi token còn nhúng claim {@code authVersion}
+ * để có thể thu hồi tức thì mọi phiên cũ khi người dùng đổi mật khẩu, bị khóa hoặc đổi vai trò.
+ */
 @Service
 public class JwtService {
 
+    // Khóa bí mật mã hóa Base64 (>= 32 bytes sau decode) đọc từ jwt.secret
     @Value("${jwt.secret}")
     private String SECRET_KEY;
 
+    // Thời hạn sống của token tính bằng mili-giây đọc từ jwt.expiration
     @Value("${jwt.expiration}")
     private long EXPIRATION_TIME;
 
+    // Fail-fast lúc khởi động nếu JWT_SECRET không hợp lệ hoặc JWT_EXPIRATION <= 0
     @PostConstruct
     void validateConfiguration() {
         if (EXPIRATION_TIME <= 0) {
@@ -35,6 +43,7 @@ public class JwtService {
         }
     }
 
+    // Sinh JWT chứa subject = userId và claim authVersion hiện tại của tài khoản
     public String generateToken(User user)
     {
         return Jwts.builder()
@@ -45,6 +54,7 @@ public class JwtService {
                 .signWith(getSignInKey(), SignatureAlgorithm.HS256)
                 .compact();
     }
+
     private Key getSignInKey(){
         byte[] keyBytes = Base64.getDecoder().decode(SECRET_KEY);
         return Keys.hmacShaKeyFor(keyBytes);
@@ -58,31 +68,40 @@ public class JwtService {
                 .getBody();
     }
 
-    private <T> T extractClaim(String token, Function<Claims, T> claimsResolver) //Tham số đặc biệt, đưa Claims, trả về T, dùng sau này trong extractUserId bên dưới
+    private <T> T extractClaim(String token, Function<Claims, T> claimsResolver)
     {
         final Claims claims = extractAllClaims(token);
         return claimsResolver.apply(claims);
     }
 
+    // Lấy userId (subject) từ JWT
     public String extractUserId(String token){
         return extractClaim(token, claims -> claims.getSubject());
     }
 
+    // Lấy thời điểm hết hạn của JWT
     public Date extractExpiration(String token)
     {
         return extractClaim(token, claims -> claims.getExpiration());
     }
 
+    // Đọc claim role nếu có (quyền thực tế vẫn ưu tiên đọc từ User.role trong DB ở JwtAuthenticationFilter)
     public String extractRole(String token)
     {
         return extractClaim(token, claims -> claims.get("role", String.class));
     }
 
+    // Kiểm tra token đã quá hạn hay chưa
     public boolean isTokenExpired(String token)
     {
         return extractExpiration(token).before(new Date());
     }
 
+    /**
+     * Xác thực toàn diện token đối với bản ghi {@link User} vừa nạp từ DB:
+     * khớp {@code userId}, chưa hết hạn và {@code authVersion} trong token phải trùng với
+     * {@code user.getAuthVersion()} hiện tại trong DB.
+     */
     public boolean isTokenValid(String token, User user)
     {
         final String userId = extractUserId(token);

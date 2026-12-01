@@ -50,12 +50,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+/**
+ * Triển khai nghiệp vụ cho Trợ lý AI Nuna (được gọi từ AiAssistantController):
+ * - Xử lý hỏi đáp văn bản (chat) và hỏi đáp giọng nói multimodal (voiceChat).
+ * - Kiểm tra quyền xem TestResult ở server trước khi nạp dữ liệu bài thi vào prompt.
+ * - Gọi Gemini API (hỗ trợ cả AI Studio key và Vertex AI Express key "AQ.*") và tự động
+ *   rơi về bộ gia sư nội bộ (buildSmartLocalFallback) khi không có key hoặc API lỗi.
+ * - Tổng hợp giọng đọc audio/mpeg (synthesizeSpeech) phục vụ nút Loa trên giao diện.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AiAssistantServiceImpl implements AiAssistantService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    // Bắt số thứ tự câu hỏi trong tin nhắn/transcript (ví dụ: "câu 8", "question 15", "#20").
     private static final Pattern QUESTION_NUMBER_PATTERN = Pattern.compile(
             "(?:câu|cau|question|q|#)\\s*(\\d{1,3})\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
@@ -64,6 +73,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             "part\\s*([1-7])\\b",
             Pattern.CASE_INSENSITIVE
     );
+    // Dùng trích resultId từ route frontend /results/:resultId khi client không gửi riêng resultId.
     private static final Pattern RESULT_PATH_PATTERN = Pattern.compile(
             "/results/([^/?#\\s]+)",
             Pattern.CASE_INSENSITIVE
@@ -99,6 +109,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             5. Không bao giờ tiết lộ khóa cấu hình, API key hay thông tin nhạy cảm của máy chủ.
             """;
 
+    // Giới hạn kích thước file audio gửi voice-chat: tối thiểu 64 byte, tối đa 4 MiB trên RAM.
     private static final long MAX_VOICE_AUDIO_BYTES = 4L * 1024L * 1024L;
     private static final int MIN_VOICE_AUDIO_BYTES = 64;
 
@@ -117,6 +128,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
     @Value("${gemini.api.url:https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent}")
     private String geminiApiUrl;
 
+    // Gói toàn bộ ngữ cảnh bài thi đã xác minh quyền xem để dùng chung cho cả chat và voiceChat.
     private record ResolvedExamContext(
             TestResult verifiedResult,
             List<UserAnswer> resultAnswers,
@@ -127,14 +139,23 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             Integer referencedQuestionNumber
     ) { }
 
+    // Dữ liệu audio đã kiểm tra magic-byte trên RAM (không ghi ra đĩa).
     private record ValidatedVoiceAudio(byte[] bytes, String mimeType) { }
 
+    // Kết quả bóc tách từ phản hồi multimodal của Gemini cho luồng giọng nói.
     private record VoiceGeminiOutput(
             String userTranscript,
             List<Integer> mentionedQuestionNumbers,
             String reply
     ) { }
 
+    /**
+     * Xử lý hỏi đáp văn bản:
+     * 1. Chuẩn hóa và giới hạn độ dài câu hỏi (tối đa 2500 ký tự).
+     * 2. Nạp ngữ cảnh bài thi qua resolveExamContext (chỉ nạp nếu user có quyền xem resultId).
+     * 3. Gọi Gemini API; nếu thiếu key hoặc lỗi/timeout thì rơi về bộ gia sư cục bộ SMART_TUTOR.
+     * 4. Sinh tối đa 3 câu hỏi gợi ý tiếp theo phù hợp ngữ cảnh.
+     */
     @Override
     @Transactional(readOnly = true)
     public AiChatResponseDTO chat(User currentUser, AiChatRequest request) {
@@ -180,6 +201,15 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 .build();
     }
 
+    /**
+     * Xử lý hỏi đáp bằng file âm thanh giọng nói (luồng AI Song ngữ hoặc fallback khi Web Speech lỗi):
+     * 1. Xác thực tài khoản đang đăng nhập và không bị khóa.
+     * 2. Kiểm tra kích thước (64 B - 4 MiB) và magic-byte (WAV/WEBM/OGG/MP4/MP3) trực tiếp trên RAM.
+     * 3. Gọi Gemini multimodal để chép lời + trích số câu được nhắc + trả lời; nếu lỗi nhưng có
+     *    clientTranscript từ trình duyệt thì tự chuyển sang SMART_VOICE_TUTOR / text fallback.
+     * 4. Nếu lời nói có nhắc số câu cụ thể mà ban đầu chưa chọn câu, nạp lại chi tiết câu đó rồi mới trả lời.
+     * 5. Ghi AuditEvent (chỉ lưu mime + số byte, tuyệt đối không lưu file audio hay nội dung thoại).
+     */
     @Override
     @Transactional(readOnly = true)
     public AiChatResponseDTO voiceChat(
@@ -234,7 +264,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             }
         }
 
-        // If Gemini multimodal failed AND no client transcript was captured
+        // Nếu cả Gemini multimodal lẫn transcript dự phòng từ trình duyệt đều thất bại thì ghi audit FAILED rồi báo lỗi
         if (voiceOutput == null && transcript.isEmpty()) {
             auditEventService.record(
                     currentUser,
@@ -262,7 +292,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         String finalReply = (voiceOutput != null && voiceOutput.reply() != null) ? voiceOutput.reply().trim() : "";
         String responseSource = voiceOutput != null ? "GEMINI_VOICE_AI" : "SMART_VOICE_TUTOR";
 
-        // Resolve any question numbers spoken in the transcript or extracted by Gemini
+        // Phân giải lại số câu hỏi người dùng vừa nói trong transcript (hoặc do Gemini bóc ra)
         List<Integer> extractedNums = voiceOutput != null ? voiceOutput.mentionedQuestionNumbers() : List.of();
         String hintForResolution = buildNumberResolutionHint(transcript, extractedNums);
         ResolvedExamContext spokenQuestionCtx = resolveExamContext(
@@ -274,6 +304,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 hintForResolution
         );
 
+        // Nếu ban đầu chưa focus câu nào nhưng người dùng có nhắc số câu trong audio thì nạp chi tiết câu đó và gọi lại AI
         if (initialCtx.verifiedResult() != null
                 && initialCtx.focusedAnswer() == null
                 && (!spokenQuestionCtx.mentionedAnswers().isEmpty() || spokenQuestionCtx.focusedAnswer() != null)) {
@@ -330,6 +361,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 .build();
     }
 
+    /**
+     * Tổng hợp giọng đọc MP3 từ nội dung phản hồi của Nuna:
+     * làm sạch Markdown/emoji, giới hạn tối đa 900 ký tự, tách thành từng đoạn <= 175 ký tự
+     * rồi gọi Google TTS lấy từng đoạn audio/mpeg ghép lại trả về cho client.
+     */
     @Override
     public byte[] synthesizeSpeech(String rawText, String languageHint) {
         String cleanText = sanitizeMarkdownForTts(rawText);
@@ -362,6 +398,12 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return combined;
     }
 
+    /**
+     * Xác định ngữ cảnh bài thi được phép đưa vào prompt:
+     * - Lấy resultId trực tiếp hoặc trích từ đường dẫn /results/:resultId trong pageContext.
+     * - Chỉ truy vấn UserAnswer khi user đã đăng nhập, không bị khóa và qua được bước kiểm tra
+     *   quyền sở hữu ở loadAuthorizedTestResultSafely (nếu không hợp lệ thì hạ cấp về PLATFORM_GUIDE).
+     */
     private ResolvedExamContext resolveExamContext(
             User currentUser,
             String resultId,
@@ -431,6 +473,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return trimmed;
     }
 
+    /**
+     * Kiểm tra quyền xem TestResult ở server để chống IDOR:
+     * chỉ chủ sở hữu bài làm, ROLE_ADMIN, hoặc ROLE_TEACHER quản lý đúng lớp giao bài tập đó
+     * mới được nạp đáp án/transcript; các trường hợp khác trả null để tránh lộ dữ liệu bài thi.
+     */
     private TestResult loadAuthorizedTestResultSafely(User currentUser, String resultId) {
         Optional<TestResult> opt = testResultRepository.findById(resultId);
         if (opt.isEmpty()) {
@@ -457,6 +504,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return result;
     }
 
+    /**
+     * Trích xuất danh sách câu hỏi người dùng nhắc tới trong tin nhắn/transcript
+     * (sau khi đã chuẩn hóa các số đếm bằng chữ tiếng Việt như "câu tám" -> "câu 8").
+     */
     private List<UserAnswer> resolveMentionedAnswers(List<UserAnswer> answers, String userMessage) {
         if (answers == null || answers.isEmpty() || userMessage == null) {
             return List.of();
@@ -487,6 +538,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return matched;
     }
 
+    /**
+     * Chọn 1 câu hỏi trọng tâm theo thứ tự ưu tiên:
+     * (1) câu được nhắc trực tiếp trong tin nhắn -> (2) questionId từ UI -> (3) questionNumber.
+     */
     private UserAnswer resolveFocusedAnswer(
             List<UserAnswer> answers,
             String questionId,
@@ -496,7 +551,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         if (answers == null || answers.isEmpty()) {
             return null;
         }
-        // If user explicitly mentioned a question number in their text (e.g. "câu 15"), prioritize it!
+        // Ưu tiên số câu người dùng gõ/nói trực tiếp (ví dụ "câu 15") hơn câu đang chọn sẵn trên thanh ngữ cảnh
         if (mentionedAnswers != null && !mentionedAnswers.isEmpty()) {
             return mentionedAnswers.get(0);
         }
@@ -519,6 +574,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return null;
     }
 
+    /**
+     * Dựng phần ngữ cảnh động đính kèm vào systemInstruction cho Gemini:
+     * thông tin người dùng (vai trò, streak, điểm cao nhất), route đang mở,
+     * thống kê đúng/sai theo từng Part (nếu có verifiedResult) và chi tiết các câu đang hỏi.
+     */
     private String buildDynamicContext(
             User currentUser,
             TestResult result,
@@ -613,7 +673,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             }
         }
 
-        // Collect all questions to include in detail (focusedAnswer + any additional mentioned questions)
+        // Gom tất cả câu cần đưa chi tiết vào prompt (câu đang focus + các câu nhắc thêm trong tin nhắn)
         Set<UserAnswer> detailedTargets = new LinkedHashSet<>();
         if (focusedAnswer != null) {
             detailedTargets.add(focusedAnswer);
@@ -629,6 +689,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return sb.toString();
     }
 
+    /**
+     * Nạp chi tiết 1 câu hỏi TOEIC (đáp án đúng/đã chọn, đoạn văn, transcript, bản dịch,
+     * các phương án A-D và lời giải gốc) vào ngữ cảnh sau khi đã qua kiểm tra quyền xem TestResult.
+     */
     private void appendQuestionDetailContext(StringBuilder sb, UserAnswer focusedAnswer) {
         if (focusedAnswer == null || focusedAnswer.getQuestion() == null) return;
         Question q = focusedAnswer.getQuestion();
@@ -691,6 +755,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         }
     }
 
+    /**
+     * Gửi câu hỏi văn bản + lịch sử hội thoại tới Gemini qua executeGeminiPayload (timeout 24s).
+     */
     private String callGeminiWithFallback(
             String dynamicContext,
             List<AiChatRequest.HistoryMessage> history,
@@ -709,6 +776,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return executeGeminiPayload(root, 24);
     }
 
+    /**
+     * Gọi Gemini multimodal với file audio mã hóa Base64 (kèm chỉ dẫn chống prompt-injection từ audio).
+     * Thử lượt 1 yêu cầu JSON có cấu trúc; nếu endpoint không hỗ trợ responseMimeType thì thử lượt 2
+     * theo định dạng thẻ văn bản ===TRANSCRIPT=== / ===REPLY===.
+     */
     private VoiceGeminiOutput callGeminiVoiceWithFallback(
             ResolvedExamContext ctx,
             List<AiChatRequest.HistoryMessage> history,
@@ -740,7 +812,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
 
         String audioBase64 = Base64.getEncoder().encodeToString(audio.bytes());
 
-        // Attempt 1: Structured JSON responseMimeType
+        // Lượt 1: ép trả JSON chuẩn thông qua responseMimeType
         ObjectNode jsonPayload = buildVoiceRequestPayload(
                 securitySystemNote,
                 ctx.dynamicContext(),
@@ -756,7 +828,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             return parsed;
         }
 
-        // Attempt 2: Plain-text fallback with explicit tags for endpoints that do not accept responseMimeType
+        // Lượt 2: fallback dạng plain-text có gắn thẻ phân tách cho các endpoint không hỗ trợ responseMimeType
         String fallbackInstruction = voicePrompt
                 + "\n\nNếu không xuất JSON, hãy trả về đúng định dạng thẻ:\n"
                 + "===TRANSCRIPT===\n<lời nói chép lại>\n===REPLY===\n<câu trả lời Markdown của Nuna>";
@@ -773,6 +845,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return parseVoiceGeminiResult(rawPlain);
     }
 
+    /**
+     * Đóng gói payload multimodal cho Gemini gồm inlineData (audio Base64) và text hướng dẫn.
+     */
     private ObjectNode buildVoiceRequestPayload(
             String extraSystemNote,
             String dynamicContext,
@@ -803,6 +878,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return root;
     }
 
+    /**
+     * Dựng khung payload chung cho Gemini:
+     * ghép PLATFORM_SYSTEM_PROMPT + ghi chú bảo mật + ngữ cảnh động vào systemInstruction,
+     * rồi nạp tối đa 6 lượt hội thoại gần nhất (mỗi lượt cắt ở 2000 ký tự) vào contents.
+     */
     private ObjectNode buildGeminiBasePayload(
             String extraSystemNote,
             String dynamicContext,
@@ -845,6 +925,12 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return root;
     }
 
+    /**
+     * Thực thi HTTP POST tới danh sách endpoint ứng viên của Gemini/Vertex AI:
+     * - Key Vertex AI Express ("AQ.*") chỉ truyền qua query param ?key= (không gắn header x-goog-api-key).
+     * - Bỏ qua các part có cờ "thought=true" nếu model trả kèm chuỗi suy luận nội bộ.
+     * - Nếu endpoint đầu lỗi/timeout sẽ tự chuyển sang endpoint kế tiếp; hết danh sách trả null để fallback.
+     */
     private String executeGeminiPayload(ObjectNode rootPayload, int timeoutSeconds) {
         String effectiveKey = resolveEffectiveGeminiKey();
         String effectiveUrl = resolveEffectiveGeminiUrl();
@@ -917,17 +1003,22 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return null;
     }
 
+    /**
+     * Xử lý trường hợp câu trả lời văn bản bị cắt lửng ở dòng cuối do chạm MAX_TOKENS:
+     * giữ nguyên nếu là JSON của voice mode; ngược lại nếu dòng cuối là mảnh cụt hoặc gạch đầu dòng
+     * chưa có dấu kết câu thì bỏ dòng cuối để câu trả lời kết thúc trọn vẹn.
+     */
     private String cleanTruncatedReply(String rawText, String finishReason) {
         if (rawText == null || rawText.isBlank()) {
             return "";
         }
         String trimmed = rawText.trim();
-        // Do not alter structured JSON responses from voice mode
+        // Không đụng vào JSON có cấu trúc trả về từ chế độ voice
         if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
             return trimmed;
         }
 
-        // Remove any trailing dangling bullet or half-finished fragment (e.g. "- Đặc biệt", "* Lưu ý:")
+        // Gỡ dòng cuối nếu là gạch đầu dòng cụt hoặc mảnh câu bị ngắt giữa chừng (ví dụ "- Đặc biệt", "* Lưu ý:")
         String[] lines = trimmed.split("\\r?\\n");
         if (lines.length > 1) {
             String lastLine = lines[lines.length - 1].trim();
@@ -945,9 +1036,14 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return trimmed;
     }
 
+    /**
+     * Tạo danh sách URL ứng viên theo loại API key:
+     * key bắt đầu bằng "AQ." là Vertex AI Express Mode -> ưu tiên gọi aiplatform.googleapis.com trước;
+     * key AI Studio thông thường -> ưu tiên primaryUrl rồi dự phòng 2.0-flash và Vertex endpoint.
+     */
     private List<String> buildCandidateUrls(String trimmedKey, String primaryUrl) {
         List<String> candidateUrls = new ArrayList<>();
-        // Keys starting with "AQ." are Google Cloud Vertex AI Express Mode keys
+        // Key có tiền tố "AQ." là API key của Google Cloud Vertex AI Express Mode
         if (trimmedKey.startsWith("AQ.")) {
             candidateUrls.add("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent");
             candidateUrls.add("https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.0-flash:generateContent");
@@ -962,13 +1058,19 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return candidateUrls;
     }
 
+    /**
+     * Bóc tách kết quả voice từ Gemini theo 3 tầng:
+     * 1. Định dạng thẻ ===TRANSCRIPT=== ... ===REPLY=== (lượt fallback plain-text).
+     * 2. JSON có cấu trúc (tự bóc markdown ```json ... ``` nếu model bọc thêm).
+     * 3. Nếu vẫn không parse được JSON thì coi nguyên văn bản trả về là reply.
+     */
     private VoiceGeminiOutput parseVoiceGeminiResult(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         String trimmed = raw.trim();
 
-        // Check tag format ===TRANSCRIPT=== ... ===REPLY===
+        // Kiểm tra định dạng thẻ ===TRANSCRIPT=== ... ===REPLY=== trước
         int tIdx = trimmed.indexOf("===TRANSCRIPT===");
         int rIdx = trimmed.indexOf("===REPLY===");
         if (tIdx >= 0 && rIdx > tIdx) {
@@ -977,7 +1079,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             return new VoiceGeminiOutput(transcript, List.of(), reply);
         }
 
-        // Strip markdown ```json ... ``` fences if present
+        // Gỡ bỏ khung ```json ... ``` nếu model trả về kèm markdown code fence
         String jsonCandidate = trimmed;
         if (jsonCandidate.startsWith("```")) {
             int firstNewline = jsonCandidate.indexOf('\n');
@@ -1015,12 +1117,16 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 return new VoiceGeminiOutput(transcript, nums, reply);
             }
         } catch (Exception ignored) {
-            // Treat unparseable plain response gracefully as assistant reply
+            // Nếu phản hồi không phải JSON hợp lệ thì vẫn tận dụng nguyên văn bản làm câu trả lời
         }
 
         return new VoiceGeminiOutput("(Tin nhắn thoại)", List.of(), trimmed);
     }
 
+    /**
+     * Đọc file audio vào RAM (không ghi xuống đĩa), kiểm tra dung lượng (64 B - 4 MiB)
+     * và xác định MIME thật bằng magic-byte thay vì tin header Content-Type từ client.
+     */
     private ValidatedVoiceAudio validateAndDetectVoiceAudio(MultipartFile audioFile) {
         if (audioFile == null || audioFile.isEmpty()
                 || audioFile.getSize() < MIN_VOICE_AUDIO_BYTES
@@ -1044,26 +1150,30 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return new ValidatedVoiceAudio(bytes, detectedMime);
     }
 
+    /**
+     * Nhận diện định dạng audio thực tế qua chữ ký byte đầu file:
+     * hỗ trợ WebM/Matroska, OGG/Opus, WAV (RIFF+WAVE), MP4/M4A có track âm thanh và MP3.
+     */
     private String detectAudioMimeFromMagicBytes(byte[] bytes) {
-        // WebM / Matroska EBML header (Chrome/Edge/Firefox MediaRecorder)
+        // WebM / Matroska EBML header (MediaRecorder trên Chrome/Edge/Firefox)
         if (startsWith(bytes, 0x1A, 0x45, 0xDF, 0xA3)) {
             return "audio/webm";
         }
-        // OGG / Opus (Firefox MediaRecorder)
+        // OGG / Opus (MediaRecorder trên Firefox)
         if (startsWith(bytes, 0x4F, 0x67, 0x67, 0x53)) {
             return "audio/ogg";
         }
-        // WAV (RIFF....WAVE)
+        // WAV chuẩn (RIFF....WAVE - luồng PCM 16kHz mono từ frontend)
         if (bytes.length >= 12
                 && startsWith(bytes, 0x52, 0x49, 0x46, 0x46)
                 && bytes[8] == 'W' && bytes[9] == 'A' && bytes[10] == 'V' && bytes[11] == 'E') {
             return "audio/wav";
         }
-        // MP4 / M4A / AAC (Safari / iOS MediaRecorder): ftyp box + audio brand/track markers
+        // MP4 / M4A / AAC (MediaRecorder trên Safari / iOS)
         if (isAudioMp4Container(bytes)) {
             return "audio/mp4";
         }
-        // MP3 (ID3 tag or valid MPEG sync header)
+        // MP3 (có thẻ ID3 hoặc MPEG audio frame sync header hợp lệ)
         if (isMp3Audio(bytes)) {
             return "audio/mp3";
         }
@@ -1086,6 +1196,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return true;
     }
 
+    /**
+     * Kiểm tra container MP4/M4A hợp lệ: phải có box ftyp thuộc nhóm brand audio/media
+     * và chứa box track âm thanh ('soun' hoặc 'mp4a') để loại file video/nhị phân giả mạo.
+     */
     private boolean isAudioMp4Container(byte[] bytes) {
         if (bytes.length < 16 || !asciiAt(bytes, 4, "ftyp")) {
             return false;
@@ -1097,7 +1211,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         if (!allowedBrand) {
             return false;
         }
-        // Must contain sound track box ('soun' or 'mp4a') inside header/moov metadata, rejecting arbitrary binary/video-only MP4
+        // Phải tìm thấy box track âm thanh ('soun' hoặc 'mp4a') trong metadata của container
         for (int offset = 4; offset <= bytes.length - 4; offset++) {
             if (asciiAt(bytes, offset, "soun") || asciiAt(bytes, offset, "mp4a")) {
                 return true;
@@ -1106,6 +1220,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return false;
     }
 
+    /**
+     * Kiểm tra MP3 bằng cách bỏ qua phần header ID3 (nếu có) rồi dò MPEG frame sync hợp lệ.
+     */
     private boolean isMp3Audio(byte[] bytes) {
         int frameOffset = 0;
         if (startsWith(bytes, 0x49, 0x44, 0x33)) {
@@ -1142,6 +1259,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return "auto";
     }
 
+    /**
+     * Parse chuỗi JSON lịch sử chat gửi kèm multipart form-data (giới hạn 20.000 ký tự, lấy tối đa 6 lượt cuối).
+     */
     private List<AiChatRequest.HistoryMessage> parseHistoryJson(String historyJson) {
         if (historyJson == null || historyJson.isBlank() || historyJson.length() > 20000) {
             return List.of();
@@ -1186,6 +1306,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return sb.toString();
     }
 
+    /**
+     * Lấy Gemini API key từ cấu hình Spring (@Value); nếu trống thì đọc dự phòng trực tiếp từ file .env.
+     */
     private String resolveEffectiveGeminiKey() {
         if (geminiApiKey != null && !geminiApiKey.isBlank()) {
             return geminiApiKey.trim();
@@ -1193,6 +1316,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return readDotEnvValue("GEMINI_API_KEY");
     }
 
+    /**
+     * Ưu tiên GEMINI_API_URL trong .env (nếu có), sau đó tới @Value và mặc định gemini-2.5-flash.
+     */
     private String resolveEffectiveGeminiUrl() {
         String fromDotEnv = readDotEnvValue("GEMINI_API_URL");
         if (fromDotEnv != null && !fromDotEnv.isBlank()) {
@@ -1204,6 +1330,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
     }
 
+    /**
+     * Đọc biến cấu hình từ file .env hoặc backend/.env khi chạy local không nạp env vào tiến trình JVM.
+     */
     private String readDotEnvValue(String targetKey) {
         java.nio.file.Path[] candidates = new java.nio.file.Path[]{
                 java.nio.file.Paths.get(".env"),
@@ -1234,18 +1363,17 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                     }
                 }
             } catch (Exception ignored) {
-                // Ignore file read errors and try next candidate
+                // Bỏ qua lỗi đọc file .env ở đường dẫn này để thử đường dẫn kế tiếp
             }
         }
         return null;
     }
 
     /**
-     * Comprehensive, intelligent local tutor engine that answers any question about:
-     * 1) Specific questions in the completed exam (content, transcript, translation, why correct, vocabulary, grammar, tips)
-     * 2) Overall exam performance, Part-by-Part breakdown, and wrong answers in any Part
-     * 3) General TOEIC knowledge (exam format, 200 questions, 7 Parts, scoring 10-990, grammar/vocab tips)
-     * 4) Website features and usage instructions
+     * Bộ gia sư nội bộ dự phòng (SMART_TUTOR / SMART_VOICE_TUTOR) khi chưa cấu hình Gemini key
+     * hoặc Gemini API tạm thời không phản hồi.
+     * Thứ tự xử lý: (1) câu hỏi cụ thể trong bài thi -> (2) phân tích Part hoặc tổng quan bài làm
+     * -> (3) từ khóa kiến thức TOEIC & hướng dẫn tính năng web -> (4) lời chào tổng quan của Nuna.
      */
     private String buildSmartLocalFallback(
             String userMessage,
@@ -1256,7 +1384,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
     ) {
         String lower = normalizeSpokenQuestionNumbers(userMessage).toLowerCase(Locale.ROOT);
 
-        // 1. If the user is asking about a specific question (or multiple questions) in the completed exam
+        // 1. Ưu tiên giải đáp chi tiết nếu người dùng đang hỏi một hoặc nhiều câu hỏi cụ thể trong bài thi
         if (focusedAnswer != null && focusedAnswer.getQuestion() != null) {
             if (mentionedAnswers != null && mentionedAnswers.size() > 1) {
                 StringBuilder multiSb = new StringBuilder();
@@ -1268,7 +1396,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             return buildDetailedQuestionResponse(focusedAnswer, lower);
         }
 
-        // 2. If the user is on the exam result page and asks about a specific Part (e.g. "Part 2", "câu sai Part 5")
+        // 2. Nếu đang ở trang kết quả bài thi: kiểm tra xem người dùng có hỏi riêng một Part nào không
         if (result != null && !answers.isEmpty()) {
             Matcher partMatcher = PART_NUMBER_PATTERN.matcher(userMessage);
             if (partMatcher.find()) {
@@ -1281,7 +1409,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 }
             }
 
-            // If user asks "nội dung câu này", "giải thích câu này", "tại sao sai" without selecting a question yet
+            // Nếu hỏi "câu này" mà chưa chọn câu cụ thể thì tự lấy câu sai đầu tiên (hoặc câu 1) để minh họa
             if (lower.contains("câu này") || lower.contains("cau nay") || lower.contains("giải thích câu")
                     || lower.contains("đáp án câu") || lower.contains("dịch câu")) {
                 UserAnswer firstWrongOrFirst = answers.stream()
@@ -1292,7 +1420,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                         + "\n\n> *Mẹo: Bạn có thể chọn bất kỳ câu hỏi nào ở thanh **\"Ngữ cảnh đang hỏi\"** phía trên hoặc gõ trực tiếp số câu (ví dụ: **\"Giải thích câu 8\"**, **\"Nội dung câu 15\"**) để mình giải thích ngay câu đó nhé!*";
             }
 
-            // If asking about the exam result / score / wrong questions / overview
+            // Nếu hỏi về điểm số, nhận xét hoặc các câu sai nói chung thì trả bản phân tích tổng quan bài thi
             if (lower.contains("kết quả") || lower.contains("điểm") || lower.contains("nhận xét")
                     || lower.contains("phân tích") || lower.contains("yếu") || lower.contains("cải thiện")
                     || lower.contains("sai") || lower.contains("bài thi này") || lower.contains("đề này")
@@ -1301,7 +1429,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             }
         }
 
-        // 3. General TOEIC knowledge questions (e.g. "bài thi toeic bao nhiêu câu hỏi nhỉ", "cấu trúc đề toeic", "thang điểm")
+        // 3. Nhánh đối chiếu từ khóa kiến thức TOEIC chuẩn và hướng dẫn sử dụng các phân hệ của website
         if ((lower.contains("toeic") || lower.contains("bài thi") || lower.contains("đề thi") || lower.contains("part"))
                 && (lower.contains("bao nhiêu câu") || lower.contains("mấy câu") || lower.contains("cấu trúc")
                 || lower.contains("thời gian") || lower.contains("bao lâu") || lower.contains("mấy phần")
@@ -1487,7 +1615,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                     """;
         }
 
-        // If user is currently on a result page and asks anything else, give them a contextual result guide + overview
+        // Nếu đang ở trang kết quả bài thi mà câu hỏi không khớp nhánh từ khóa nào ở trên thì trả tổng quan bài làm
         if (result != null && !answers.isEmpty()) {
             return buildExamOverviewResponse(result, answers);
         }
@@ -1511,6 +1639,11 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                 """;
     }
 
+    /**
+     * Tạo phản hồi giải thích chi tiết 1 câu hỏi cho bộ gia sư nội bộ:
+     * đối chiếu đáp án đã chọn vs đáp án đúng, transcript/đoạn văn, giải thích, bản dịch
+     * và phần từ vựng/ngữ pháp hoặc bẫy ETS tùy theo ý định câu hỏi.
+     */
     private String buildDetailedQuestionResponse(UserAnswer ua, String lowerQuery) {
         Question q = ua.getQuestion();
         ContextQuestion ctx = q.getContextQuestion();
@@ -1528,7 +1661,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         StringBuilder sb = new StringBuilder();
         sb.append("### Giải đáp Câu #").append(q.getQuestionNumber()).append(" · Part ").append(partNum).append("\n\n");
 
-        // 1. Status & Answer comparison
+        // 1. Đối chiếu trạng thái đúng/sai và đáp án người học đã chọn
         if (Boolean.TRUE.equals(ua.getIsCorrect())) {
             sb.append("- **Trạng thái làm bài:** Bạn đã trả lời **ĐÚNG** (Chọn **").append(correctKey).append("**).\n");
         } else if (selectedKey == null) {
@@ -1538,7 +1671,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                     .append("** (Chưa đúng) · **Đáp án đúng là: ").append(correctKey).append("**.\n");
         }
 
-        // 2. Question content / Transcript / Passage & Options
+        // 2. Hiển thị nội dung câu hỏi, transcript/đoạn văn và các phương án lựa chọn
         sb.append("\n#### 1. Nội dung câu hỏi và Các phương án\n");
         if (q.getQuestionContent() != null && !q.getQuestionContent().isBlank()) {
             sb.append("- **Câu hỏi (Question):** ").append(q.getQuestionContent().trim()).append("\n");
@@ -1578,7 +1711,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
             }
         }
 
-        // 3. Detailed Explanation & Translation
+        // 3. Lời giải thích chi tiết và bản dịch tiếng Việt
         sb.append("\n#### 2. Giải thích chi tiết và Dịch nghĩa\n");
         if (q.getExplanation() != null && !q.getExplanation().isBlank()) {
             sb.append(q.getExplanation().trim()).append("\n");
@@ -1591,7 +1724,7 @@ public class AiAssistantServiceImpl implements AiAssistantService {
                     .append(ctx.getTranslation().trim().replace("\n", "\n> ")).append("\n");
         }
 
-        // 4. Grammar / Vocabulary or Exam Traps tailored to what user clicked
+        // 4. Bổ sung phần ngữ pháp/từ vựng hoặc mẹo tránh bẫy theo từ khóa câu hỏi của người học
         if (askingVocabOrGrammar) {
             sb.append("\n#### 3. Điểm Ngữ pháp và Từ vựng trọng tâm (Part ").append(partNum).append(")\n");
             sb.append(getPartGrammarAndVocabGuide(partNum, q, ctx));
@@ -1607,6 +1740,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return sb.toString();
     }
 
+    /**
+     * Tóm tắt tỷ lệ đúng và liệt kê các câu sai của riêng một Part trong bài thi vừa làm.
+     */
     private String buildPartReviewSummary(int partNum, List<UserAnswer> partAnswers) {
         long correctCount = partAnswers.stream().filter(ua -> Boolean.TRUE.equals(ua.getIsCorrect())).count();
         int total = partAnswers.size();
@@ -1639,6 +1775,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return sb.toString();
     }
 
+    /**
+     * Tạo báo cáo tổng quan kết quả bài thi: điểm/số câu đúng, thống kê theo từng Part
+     * và gợi ý Part yếu nhất cần ưu tiên ôn tập.
+     */
     private String buildExamOverviewResponse(TestResult result, List<UserAnswer> answers) {
         int correct = result.getCorrectCount() == null ? 0 : result.getCorrectCount();
         int total = result.getTotalCount() == null ? answers.size() : result.getTotalCount();
@@ -1742,6 +1882,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         };
     }
 
+    /**
+     * Trả về 3 gợi ý câu hỏi tiếp theo hiển thị dưới bong bóng chat dựa trên contextMode hiện tại.
+     */
     private List<String> buildSuggestedFollowUps(String contextMode, UserAnswer focusedAnswer, TestResult result, String userMessage) {
         if ("QUESTION_REVIEW".equals(contextMode) && focusedAnswer != null && focusedAnswer.getQuestion() != null) {
             int qNum = focusedAnswer.getQuestion().getQuestionNumber() == null ? 1 : focusedAnswer.getQuestion().getQuestionNumber();
@@ -1791,6 +1934,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         );
     }
 
+    /**
+     * Suy ra số Part (1-7) từ Part.namePart; nếu thiếu quan hệ thì suy theo dải số câu chuẩn TOEIC 200 câu.
+     */
     private int extractPartNumber(Question question) {
         if (question == null || question.getContextQuestion() == null || question.getContextQuestion().getPart() == null) {
             if (question != null && question.getQuestionNumber() != null) {
@@ -1890,6 +2036,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return url.replaceAll("([?&]key=)[^&]+", "$1REDACTED");
     }
 
+    /**
+     * Đổi cách đọc số thứ tự bằng chữ tiếng Việt ("câu tám", "câu mười lăm", "part hai")
+     * sang dạng số ("câu 8", "câu 15", "part 2") để regex trích xuất câu hỏi nhận diện được cả đầu vào giọng nói.
+     */
     private String normalizeSpokenQuestionNumbers(String text) {
         if (text == null || text.isBlank()) return "";
         String normalized = text.replaceAll("(?iu)\\b(?:câu|cau)\\s+số\\b", "câu");
@@ -1934,6 +2084,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return normalized;
     }
 
+    /**
+     * Gỡ ký tự Markdown (#, **, *, `, >) và emoji khỏi câu trả lời trước khi đưa vào TTS,
+     * đồng thời thêm dấu chấm cuối mỗi dòng để giọng đọc ngắt nghỉ tự nhiên.
+     */
     private String sanitizeMarkdownForTts(String rawText) {
         if (rawText == null || rawText.isBlank()) return "";
         StringBuilder out = new StringBuilder();
@@ -1960,6 +2114,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return out.toString().replaceAll("\\s+", " ").trim();
     }
 
+    /**
+     * Xác định mã ngôn ngữ đọc ("vi" hoặc "en"): ưu tiên "vi" nếu văn bản có ký tự tiếng Việt có dấu.
+     */
     private String resolveTtsLanguageCode(String text, String languageHint) {
         if (text != null && text.matches("(?s).*[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ].*")) {
             return "vi";
@@ -1970,6 +2127,10 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return "vi";
     }
 
+    /**
+     * Chia văn bản đã làm sạch thành từng đoạn <= maxLen (175 ký tự) theo ranh giới câu/từ
+     * để không vượt giới hạn độ dài query của dịch vụ Google TTS.
+     */
     private List<String> splitTtsChunks(String text, int maxLen) {
         List<String> chunks = new ArrayList<>();
         if (text == null || text.isBlank()) return chunks;
@@ -2007,6 +2168,9 @@ public class AiAssistantServiceImpl implements AiAssistantService {
         return chunks;
     }
 
+    /**
+     * Tải dữ liệu audio/mpeg cho từng đoạn văn bản nhỏ từ Google Translate TTS (có 2 endpoint dự phòng).
+     */
     private byte[] fetchTtsChunkBytes(String chunkText, String tl) {
         String encodedText = URLEncoder.encode(chunkText, StandardCharsets.UTF_8);
         String encodedTl = URLEncoder.encode(tl, StandardCharsets.UTF_8);

@@ -1,3 +1,7 @@
+/**
+ * Trang quản lý lịch sử giao dịch PayOS (/admin/payments).
+ * Cho phép admin dùng bộ lọc 2 tầng để tra cứu giao dịch (đăng ký giáo viên / mua đề VIP) và mở xem chi tiết đối soát PayOS từng giao dịch.
+ */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, CreditCard, LoaderCircle, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { adminService } from '../../services/adminService';
@@ -45,6 +49,7 @@ const PaymentManagementPage = () => {
   const [paymentDetails, setPaymentDetails] = useState({});
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  // Bộ đếm thế hệ request giúp bỏ qua response cũ khi admin đổi bộ lọc hoặc bấm xem chi tiết liên tiếp
   const requestGeneration = useRef(0);
   const detailRequestGeneration = useRef(0);
   const invalidDateRange = Boolean(filters.fromDate && filters.toDate && filters.fromDate > filters.toDate);
@@ -52,6 +57,7 @@ const PaymentManagementPage = () => {
     keywordDraft.trim() || filters.keyword || filters.status || filters.productType || filters.fromDate || filters.toDate
   );
 
+  // Gọi GET /api/admin/payments theo bộ lọc và phân trang; chặn trước khi gọi API nếu khoảng ngày ngược nhau
   const loadPayments = useCallback(async () => {
     const requestId = ++requestGeneration.current;
     if (filters.fromDate && filters.toDate && filters.fromDate > filters.toDate) {
@@ -103,12 +109,14 @@ const PaymentManagementPage = () => {
     };
   }, [loadPayments]);
 
+  // Chỉ áp dụng keywordDraft vào filters khi bấm Tìm kiếm (hoặc Enter), còn dropdown/ngày lọc ngay khi thay đổi
   const handleSearch = (event) => {
     event.preventDefault();
     setPage(1);
     setFilters((current) => ({ ...current, keyword: keywordDraft.trim() }));
   };
 
+  // Xóa toàn bộ từ khóa, bộ lọc ngày/trạng thái và đưa về trang 1
   const handleResetFilters = () => {
     setKeywordDraft('');
     setPage(1);
@@ -116,6 +124,7 @@ const PaymentManagementPage = () => {
     setFilters({ keyword: '', status: '', productType: '', fromDate: '', toDate: '' });
   };
 
+  // Đóng/mở hàng chi tiết giao dịch PayOS; tái sử dụng cache paymentDetails nếu đã tải trước đó
   const togglePaymentDetails = async (paymentId) => {
     if (expandedPaymentId === paymentId) {
       detailRequestGeneration.current += 1;
@@ -174,6 +183,7 @@ const PaymentManagementPage = () => {
           </div>
         )}
 
+        {/* Bộ lọc 2 tầng: tầng 1 tìm từ khóa toàn chiều ngang, tầng 2 lọc trạng thái/loại sản phẩm/ngày và nút Đặt lại */}
         <form
           onSubmit={handleSearch}
           className="mb-6 space-y-3 border border-slate-200 bg-white p-4"
@@ -283,6 +293,7 @@ const PaymentManagementPage = () => {
           </p>
         )}
 
+        {/* Bảng lịch sử giao dịch và hàng chi tiết PayOS mở rộng theo từng dòng */}
         <section className="overflow-hidden border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#F8FAFC] px-4 py-3">
             <h2 className="text-sm font-bold text-slate-900">Giao dịch</h2>

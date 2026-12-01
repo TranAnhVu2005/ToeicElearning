@@ -5,6 +5,9 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+/**
+ * Payload dùng chung khi giáo viên tạo lớp học mới hoặc chỉnh sửa tên/mô tả lớp hiện có.
+ */
 @Getter
 @Setter
 public class CreateClassroomRequest {
