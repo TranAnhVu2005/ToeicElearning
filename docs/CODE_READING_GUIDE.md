@@ -262,7 +262,6 @@ flowchart LR
 - `components/home/HeroSection.jsx` — Component giao diện dùng lại HeroSection, được page hoặc layout ghép vào.
 - `components/home/HomeLearningSection.jsx` — Component giao diện dùng lại HomeLearningSection, được page hoặc layout ghép vào.
 - `components/home/HomeStudyOverviewSection.jsx` — Component giao diện dùng lại HomeStudyOverviewSection, được page hoặc layout ghép vào.
-- `components/home/StatsCounter.jsx` — File giữ chỗ (trống, hiện không còn dùng trên `HomePage.jsx` sau khi gỡ khối ticker thống kê).
 - `components/layout/Footer.jsx` — Component giao diện dùng lại Footer, được page hoặc layout ghép vào.
 - `components/layout/Navbar.jsx` — Component giao diện dùng lại Navbar, được page hoặc layout ghép vào.
 - `components/layout/ProtectedRoute.jsx` — Component bảo vệ route theo đăng nhập và vai trò ở giao diện (quyền thật vẫn do Backend kiểm tra).
@@ -297,7 +296,6 @@ flowchart LR
 - `pages/NotFoundPage.jsx` — Màn hình/route NotFoundPage; phối hợp component, context và frontend service để thực hiện luồng người dùng.
 - `pages/NotificationsPage.jsx` — Màn hình/route NotificationsPage; phối hợp component, context và frontend service để thực hiện luồng người dùng.
 - `pages/PaymentResultPage.jsx` — Màn hình/route PaymentResultPage; phối hợp component, context và frontend service để thực hiện luồng người dùng.
-- `pages/PracticePage.jsx` — Màn hình chọn luyện tập cũ (giữ lại tương thích trong repo; route `/practice` hiện chuyển hướng về `/courses` và chọn Part tại `CourseDetailPage.jsx`).
 - `pages/ProfilePage.jsx` — Màn hình/route ProfilePage; phối hợp component, context và frontend service để thực hiện luồng người dùng.
 - `pages/RegisterPage.jsx` — Màn hình/route RegisterPage; phối hợp component, context và frontend service để thực hiện luồng người dùng.
 - `pages/TeacherApplicationPage.jsx` — Màn hình/route TeacherApplicationPage; phối hợp component, context và frontend service để thực hiện luồng người dùng.

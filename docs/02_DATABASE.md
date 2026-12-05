@@ -129,14 +129,12 @@ Một context có thể đại diện một tập câu hỏi trong UI, nhưng ph
 - Session tự lưu đáp án JSON có TTL: full test dùng 120 phút và thêm tối đa 2 phút để gửi submission; assignment theo deadline/late policy (policy nhận trễ cho phép gửi trong 24 giờ sau deadline); luyện Part/wrong-answer không giới hạn dùng stopwatch và giữ nháp 24 giờ. Mỗi scope resume session active hoặc user chọn hủy session cũ và bắt đầu mới. Submit dùng idempotency hiện có. Cleanup job mỗi 5 phút đánh dấu session active hết TTL là EXPIRED và xóa target/answer draft; submit/hủy phiên xóa draft ngay. Dữ liệu đáp án đang thi không đưa vào wrong-answer queue trước khi nộp. Giới hạn số session khác scope và immutable TestVersion chưa có.
 - Content issue liên kết đúng version đề, tránh báo cáo sau này trỏ nhầm câu đã sửa.
 
-## 6. SQL và migration
+## 6. SQL và dữ liệu khởi tạo
 
-- File khởi tạo hợp nhất hiện hành là `backend/toeic_learning_fresh_install.sql`. Đây là file chuẩn để dựng mới cơ sở dữ liệu trống (có lệnh `DROP DATABASE IF EXISTS toeiclearning;` ở đầu file nên chỉ dùng cho cài mới): đã loại bỏ các bảng dư thừa không dùng trong code (`vocabulary`, `lesson`), đồng bộ hoàn toàn **23 bảng** với entity hiện hành (bao gồm `assignment_submission`, các cột PayOS `payos_order_code`/`payos_reference`/`payos_code`/`payos_status` trong `payment_transaction`, `classroom.theme_color`/`banner_url`, `material.assignment_attachment`, `assignment.material_id`), và seed đầy đủ **20 bộ đề thi chính thức (`PUBLISHED`, 200 câu/đề)**:
+- File SQL thống nhất duy nhất của dự án hiện hành là `database/toeic_elearning.sql` (đã gỡ bỏ các script cũ và thư mục `backend/migrations/` dư thừa). File không chứa lệnh `DROP DATABASE` để chạy thẳng được trên cả Cloud MySQL (Aiven, Railway, Clever Cloud…) lẫn MySQL local (chỉ cần bỏ comment 2 dòng `CREATE DATABASE`/`USE` nếu chạy local chưa có DB), đồng bộ hoàn toàn **23 bảng** với entity hiện hành, **không chèn sẵn tài khoản người dùng** (người vận hành tự đăng ký rồi nâng quyền `ROLE_ADMIN` bằng lệnh gợi ý ở cuối file), và seed đầy đủ **20 bộ đề thi chính thức (`PUBLISHED`, 200 câu/đề)**:
   - 10 đề ETS: `ETS TOEIC 2026 - TEST 01` đến `ETS TOEIC 2026 - TEST 10`.
   - 10 đề YBM: `YBM TOEIC 2026 - TEST 01` đến `YBM TOEIC 2026 - TEST 10`.
-- `backend/database_script.sql` và `backend/database_script_20de.sql` là script cũ; không sử dụng để tránh xung đột schema cũ.
-- Các file `backend/migrations/` dành cho database đã tồn tại cần nâng cấp không phá hủy dữ liệu.
-- Hiện `spring.jpa.hibernate.ddl-auto=update`; thay đổi schema dài hạn cần migration có version, tương thích dữ liệu seed và rollback.
+- Hiện `spring.jpa.hibernate.ddl-auto=update` (profile `prod` dùng `validate`); thay đổi schema dài hạn cần đồng bộ với `database/toeic_elearning.sql`.
 - Seed test giữ đúng thứ tự câu (`orderIndex`, `questionNumber` 1–200) và toàn vẹn khóa ngoại.
 - Kiểm tra quyền sử dụng thương mại cho ngân hàng câu hỏi/media/transcript/explanation trước khi phát hành thương mại.
 

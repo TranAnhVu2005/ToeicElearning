@@ -9,6 +9,11 @@
 - Đã xóa dòng `Hello World` debug khi backend khởi động.
 - Kiểm chứng lượt này: chưa chạy build, lint hoặc test; chỉ rà soát thay đổi tĩnh.
 
+## Thống nhất file SQL deploy duy nhất (2026-12-05)
+
+- Đã hợp nhất và chỉ giữ lại duy nhất 1 file SQL deploy trong toàn bộ dự án tại `database/toeic_elearning.sql` (23 bảng khớp 100% JPA entities, 3 vai trò, 7 Part, 20 bộ đề `PUBLISHED` `ETS TOEIC 2026 - TEST 01..10` và `YBM TOEIC 2026 - TEST 01..10`, không chèn sẵn user, không chạy `DROP DATABASE` mặc định để tương thích Cloud MySQL lẫn local, kèm mẫu lệnh `UPDATE user` cấp `ROLE_ADMIN` ở cuối file).
+- Đã xóa 12 file SQL cũ/migration dư thừa trong `backend/` và `backend/migrations/`.
+
 ## Hướng dẫn đọc mã nguồn & chú thích toàn bộ codebase (2026-12-01)
 
 - Đã xóa sạch toàn bộ comment mẫu `Bản đồ đọc code` / `CODE_READING_GUIDE.md` và bổ sung chú thích tiếng Việt tự nhiên, mạch lạc trực tiếp trong toàn bộ **181 file Java Backend** và **55 file JS/JSX Frontend**, giúp người đọc nắm rõ luồng chạy và lý do kỹ thuật ngay trong từng file mà không thay đổi logic chương trình.

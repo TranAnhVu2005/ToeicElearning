@@ -54,7 +54,7 @@ Hệ thống gồm 2 ứng dụng chạy độc lập, giao tiếp qua **REST AP
 - `config/`: `SecurityConfig` (phân quyền deny-by-default, CORS), `CloudinaryConfig` (kèm DNS resolver dự phòng), `JacksonConfig`.
 - `common/`: `ApiResponse<T>` (chuẩn hóa JSON trả về `{ code, message, data }`), `ErrorCode`, `AppException`, `GlobalExceptionHandler`, `CloudinaryService`, `AuditEventService`.
 - `backend/src/main/resources/application.properties`: Nạp biến môi trường (tự đọc thêm `backend/.env` khi chạy local qua `spring.config.import=optional:file:.env[.properties],optional:file:backend/.env[.properties]`). Bản deploy dùng `application-prod.properties`.
-- `backend/toeic_learning_fresh_install.sql`: Script cài mới toàn bộ 23 bảng + 20 bộ đề thi (**chứa `DROP DATABASE IF EXISTS toeiclearning`** — chỉ chạy khi cài mới DB trống). Khi nâng cấp DB đã có dữ liệu thì dùng các file trong `backend/migrations/`.
+- `database/toeic_elearning.sql`: File SQL thống nhất duy nhất của dự án gồm đầy đủ 23 bảng + 3 vai trò + 7 Part + 20 bộ đề thi `PUBLISHED` (`ETS TOEIC 2026 - TEST 01..10`, `YBM TOEIC 2026 - TEST 01..10`), không chèn sẵn user và không chứa `DROP DATABASE` (chạy thẳng được trên cả Cloud MySQL lẫn MySQL local).
 
 ### Frontend (`frontend/src/`)
 - `App.jsx`: Khai báo toàn bộ route bằng `React.lazy`, bọc trong `AuthProvider`, `ErrorBoundary`, `Navbar`, `AiAssistantWidget` và `Footer`.
@@ -241,7 +241,7 @@ Lớp học có 4 tab: **Bảng tin (`Stream`)**, **Bài tập trên lớp (`Cla
 | **4. Thương mại PayOS & Giáo viên** | 3 | `payment_transaction` (đơn PayOS, `payos_order_code`, số tiền, trạng thái), `test_entitlement` (quyền sở hữu vĩnh viễn đề VIP), `teacher_application` (hồ sơ đăng ký giáo viên & trạng thái duyệt). |
 | **5. Thông báo & Thảo luận** | 2 | `notification` (thông báo 6 danh mục), `test_comment` (bình luận & trả lời theo đề thi). |
 
-*(Tổng cộng: `5 + 8 + 5 + 3 + 2 = 23` bảng, khớp 100% với `backend/toeic_learning_fresh_install.sql`, `CDM.mdj` và 23 bảng trong báo cáo Word).*
+*(Tổng cộng: `5 + 8 + 5 + 3 + 2 = 23` bảng, khớp 100% với `database/toeic_elearning.sql`, `CDM.mdj` và 23 bảng trong báo cáo Word).*
 
 ---
 
@@ -297,7 +297,7 @@ Lớp học có 4 tab: **Bảng tin (`Stream`)**, **Bài tập trên lớp (`Cla
 
 ## 6. Cách chạy nhanh dự án khi demo bảo vệ
 
-1. **Khởi động MySQL** (đảm bảo DB `toeiclearning` đã có đủ 23 bảng; nếu nâng cấp từ DB cũ thì chạy các file trong `backend/migrations/`, không chạy `fresh_install.sql` lên DB đang có dữ liệu cần giữ).
+1. **Khởi động MySQL** (chạy file duy nhất `database/toeic_elearning.sql` lên DB trống để khởi tạo đủ 23 bảng và 20 đề thi; sau khi đăng ký tài khoản đầu tiên trên web thì chạy lệnh `UPDATE user` ở cuối file SQL để nâng lên `ROLE_ADMIN`).
 2. **Kiểm tra file `backend/.env`** đã có đầy đủ `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `JWT_SECRET`, `CLOUDINARY_*`, `PAYOS_*`, `GEMINI_API_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`.
 3. **Chạy Backend** (trong thư mục `backend/`):
    ```powershell

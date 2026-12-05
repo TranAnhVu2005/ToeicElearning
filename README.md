@@ -15,7 +15,7 @@ Kiến trúc hiện tại là backend modular monolith cung cấp REST API và m
 ## Chạy local
 
 1. Cài Java 17, Node.js/npm và MySQL.
-2. Tạo/cấu hình database local riêng theo [backend/README.md](backend/README.md). Không chạy bootstrap SQL trên database có dữ liệu cần giữ: `backend/database_script.sql` có lệnh `DROP DATABASE`.
+2. Tạo/cấu hình database (local hoặc Cloud MySQL) và chạy file SQL thống nhất duy nhất [database/toeic_elearning.sql](database/toeic_elearning.sql) (23 bảng, 20 bộ đề ETS/YBM 2026, không chèn sẵn user). Xem chi tiết tại [backend/README.md](backend/README.md).
 3. Khởi động backend từ `backend/` bằng `mvnw.cmd spring-boot:run`.
 4. Khởi động frontend từ `frontend/` bằng `npm install` rồi `npm run dev`.
 

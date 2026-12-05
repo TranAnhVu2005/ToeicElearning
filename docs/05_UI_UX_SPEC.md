@@ -60,7 +60,7 @@ Văn bản thường đạt tương phản tối thiểu 4.5:1; chữ lớn và 
 
 ## 4. Ảnh và trang chủ
 
-- Không xóa, thay hoặc bỏ qua ảnh nội bộ đã đưa vào trang chủ. Giữ nguyên nguồn ảnh trong `frontend/src/assets/img/`. Thư mục `frontend/src/assets/img/` được tổ chức theo từng trang và nhóm dùng chung (`layout/`, `mascot/`, `home/`, `courses/`, `course-detail/`, `exam-take/`, `classrooms/`, `contact/`, `notifications/`, `teacher-application/`, kèm `_unused/` lưu trữ an toàn các ảnh cũ chưa dùng).
+- Không xóa, thay hoặc bỏ qua ảnh nội bộ đã đưa vào trang chủ. Giữ nguyên nguồn ảnh trong `frontend/src/assets/img/`. Thư mục `frontend/src/assets/img/` được tổ chức theo từng trang và nhóm dùng chung (`layout/`, `mascot/`, `home/`, `courses/`, `course-detail/`, `exam-take/`, `classrooms/`, `contact/`, `notifications/`, `teacher-application/`).
 - Hero dùng slideshow nền bốn ảnh trong `frontend/src/assets/img/home/`, theo thứ tự `background_sach.jpg`, `bangtrang.jpg`, `cacChuCai.jpg`, `toeic_980_co_ban_tay.jpg`. Giữ cố định câu “To have another language is to possess a second soul.” trên mọi slide. Không thay/xóa ảnh; giữ lớp paper/white gradient đủ tương phản và điều chỉnh focal point ở mobile.
 - Slideshow crossfade mượt, tự chuyển khi tab đang hiển thị; có nút ảnh trước/sau, chấm chọn slide và tạm dừng/tiếp tục. Tôn trọng `prefers-reduced-motion` bằng cách giữ slide đầu và không tự chuyển/chạy hiệu ứng.
 - Trang chủ hiện không chèn ticker thống kê giữa hero và nội dung; sau hero đi thẳng tới các khóa học nổi bật. Không thêm lại khối thống kê này nếu chưa có yêu cầu mới.
