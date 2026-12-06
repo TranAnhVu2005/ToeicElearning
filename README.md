@@ -1,4 +1,4 @@
-# TOEIC Learning
+# TOEIC Ex  Learning
 
 Website luyện thi TOEIC gồm kho 20 bộ đề chuẩn (ETS 2026 & YBM 2026), phòng thi tự động lưu phiên, luyện nghe chép chính tả Dictation, xem lại kết quả cùng Trợ lý AI Nuna; các luồng giáo viên/lớp học kiểu Google Classroom (mời qua Gmail, thông báo bài tập qua Gmail, xem trước tài liệu PDF trực tiếp) và thương mại đề VIP / đăng ký giáo viên qua cổng thanh toán PayOS được tích hợp đồng nhất trong cùng ứng dụng.
 
@@ -20,7 +20,3 @@ Kiến trúc hiện tại là backend modular monolith cung cấp REST API và m
 4. Khởi động frontend từ `frontend/` bằng `npm install` rồi `npm run dev`.
 
 Frontend mặc định gọi `http://localhost:8080/api`. Xem [frontend/README.md](frontend/README.md) và các file `.env.example` để biết cấu hình môi trường. Không đưa secret vào tài liệu, frontend hoặc Git.
-
-## Trước khi sửa dự án
-
-Đọc [AGENTS.md](AGENTS.md), rồi [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md). Trước mọi thay đổi dự án, đọc đủ sáu tài liệu đặc tả `docs/01`–`docs/06`; kiểm tra working tree và mã nguồn/schema liên quan. Chỉ triển khai tính năng đã được yêu cầu rõ; giữ riêng yêu cầu đã chốt, đề xuất và điểm chưa xác minh.
