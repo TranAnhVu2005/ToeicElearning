@@ -1172,9 +1172,9 @@ const ExamTakePage = () => {
             backgroundRepeat: 'no-repeat',
           }}
         >
-          <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 sm:gap-4 relative z-10">
+          <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-2 sm:gap-4 relative z-10">
             {/* Left: Exit Button, Kicker & Test Name */}
-            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1184,18 +1184,20 @@ const ExamTakePage = () => {
                     setExitModalOpen(true);
                   }
                 }}
-                className="inline-flex flex-shrink-0 items-center gap-1.5 border border-slate-300/90 bg-white px-3.5 py-2 text-[14px] font-semibold text-slate-700 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 cursor-pointer rounded-[2px]"
+                className="inline-flex flex-shrink-0 items-center gap-1.5 border border-slate-300/90 bg-white px-2.5 sm:px-3.5 py-2 text-[13px] sm:text-[14px] font-semibold text-slate-700 transition-colors hover:border-red-300 hover:bg-red-50 hover:text-red-700 cursor-pointer rounded-[2px]"
               >
-                <ArrowLeft size={14} /> Thoát phòng thi
+                <ArrowLeft size={14} />
+                <span className="hidden sm:inline">Thoát phòng thi</span>
+                <span className="sm:hidden">Thoát</span>
               </button>
 
               <span className="hidden h-5 w-[1px] bg-slate-300/80 sm:inline-block" />
 
-              <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <span className="hidden sm:inline-flex flex-shrink-0 items-center border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-[13px] font-semibold text-[#1D4ED8] rounded-[2px]">
                   Phòng thi TOEIC
                 </span>
-                <h1 className="exam-room-title max-w-[200px] sm:max-w-md md:max-w-xl truncate text-[19px] sm:text-[21px] font-semibold text-slate-800">
+                <h1 className="exam-room-title max-w-full sm:max-w-md md:max-w-xl truncate text-[15px] sm:text-[21px] font-semibold text-slate-800">
                   {test?.titleTest || 'ETS TOEIC Practice Test'}
                 </h1>
               </div>

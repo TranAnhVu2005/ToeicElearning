@@ -9,6 +9,14 @@
 - Đã xóa dòng `Hello World` debug khi backend khởi động.
 - Kiểm chứng lượt này: chưa chạy build, lint hoặc test; chỉ rà soát thay đổi tĩnh.
 
+## Tối ưu responsive toàn hệ thống (2026-12-06)
+
+- Rà soát toàn bộ các trang/component và CSS cho viewport `360px` (mobile) và `768px` (tablet); khắc phục các điểm dễ tràn/cắt khung:
+  - `ExamTakePage.jsx`: bổ sung `flex-wrap` trên thanh đầu phòng thi, rút gọn nhãn nút thoát thành `Thoát` ở màn hình `< 640px` để đồng hồ, nút mở bảng câu hỏi và nút `Nộp bài` không bị tràn phải ở `360px`.
+  - `TestManagementPage.jsx`: đổi 2 bảng hướng dẫn cấu trúc ETS từ `overflow-hidden` sang `overflow-x-auto` (tránh bị cắt khi áp `min-width: 640px` trên mobile) và giới hạn URL ảnh trong lightbox bằng `max-w-full sm:max-w-[550px]`.
+  - `ClassroomsPage.jsx`: đổi ô tìm thành viên sang `w-full sm:w-auto sm:min-w-[220px]` và thêm `max-h-[90dvh] overflow-y-auto` cho modal mời Gmail & modal tùy chỉnh giao diện lớp.
+  - `editorial-application.css`: bổ sung lớp bảo vệ `overflow-x: clip` (giữ nguyên `position: sticky`), `max-width: 100%` cho media/iframe, thu gọn padding modal và cho thanh `admin-nav-tabs` cuộn ngang mượt trên màn hình `≤ 640px`.
+
 ## Thống nhất file SQL deploy duy nhất (2026-12-05)
 
 - Đã hợp nhất và chỉ giữ lại duy nhất 1 file SQL deploy trong toàn bộ dự án tại `database/toeic_elearning.sql` (23 bảng khớp 100% JPA entities, 3 vai trò, 7 Part, 20 bộ đề `PUBLISHED` `ETS TOEIC 2026 - TEST 01..10` và `YBM TOEIC 2026 - TEST 01..10`, không chèn sẵn user, không chạy `DROP DATABASE` mặc định để tương thích Cloud MySQL lẫn local, kèm mẫu lệnh `UPDATE user` cấp `ROLE_ADMIN` ở cuối file).

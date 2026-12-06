@@ -12,8 +12,12 @@
 --   - Trên MySQL Local chưa tạo database: bỏ comment 2 dòng dưới trước khi chạy:
 --     CREATE DATABASE IF NOT EXISTS toeiclearning CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 --     USE toeiclearning;
-SET NAMES utf8mb4;
 
+select * from user;
+update user set role_id="" where id="ab36957c-07f5-4a76-b7b9-cee5631c55b9";
+SET NAMES utf8mb4;
+USE defaultdb;
+select * from test;
 -- ==============================================================================
 -- 1. BẢNG CẤU HÌNH & DANH MỤC ĐỘC LẬP (ROLE, PART, TEST)
 -- ==============================================================================

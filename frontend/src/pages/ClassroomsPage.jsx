@@ -3789,7 +3789,7 @@ const ClassroomsPage = () => {
                             ))}
                           </div>
 
-                          <div className="relative min-w-[220px]">
+                          <div className="relative w-full sm:w-auto sm:min-w-[220px]">
                             <Search
                               size={15}
                               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
@@ -4770,8 +4770,8 @@ const ClassroomsPage = () => {
           MODAL 5: MỜI HÀNG LOẠT HỌC VIÊN QUA GMAIL (Tách chip email + tự duyệt tài khoản có sẵn)
       ========================================================= */}
       {inviteModalOpen && selectedClass && isTeacher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3 sm:p-4 backdrop-blur-[1px]">
+          <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
               <div className="flex items-center gap-2.5">
                 <span className="grid h-9 w-9 place-items-center rounded-full bg-[#EFF6FF] text-[#1D4ED8]">
@@ -4912,10 +4912,10 @@ const ClassroomsPage = () => {
         const previewTheme = findBannerTheme(draftThemeColor, 'slate');
         const previewBannerSrc = resolveBannerImageSrc(draftBannerUrl);
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3 sm:p-4 backdrop-blur-[1px]">
             <form
               onSubmit={handleSaveCustomizeModal}
-              className="w-full max-w-[540px] rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl"
+              className="w-full max-w-[540px] max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-2xl"
             >
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-medium text-slate-900">Tuỳ chỉnh giao diện</h2>

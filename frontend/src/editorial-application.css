@@ -1628,3 +1628,55 @@
   border-radius: 9999px !important;
 }
 
+/* =========================================================
+   Responsive hardening (360px mobile & 768px tablet)
+   Dùng overflow-x: clip thay vì hidden để giữ nguyên position: sticky
+========================================================= */
+html,
+body,
+.app-shell,
+.app-shell .main-content {
+  overflow-x: clip;
+}
+
+.app-shell :where(img, video, audio, iframe) {
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .app-shell .modal-container {
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 92dvh !important;
+  }
+
+  .app-shell .modal-header,
+  .app-shell .modal-body,
+  .app-shell .modal-footer {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+  }
+
+  .app-shell .admin-nav-tabs {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .app-shell .admin-nav-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .app-shell .admin-nav-tabs > a {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  .app-shell .course-detail-tab {
+    padding: 12px 14px !important;
+    font-size: 14px !important;
+  }
+}
+
+

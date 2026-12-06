@@ -7019,7 +7019,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
               <Volume2 size={16} className="text-[#1D4ED8]" />
               I. Cấu trúc phần thi Nghe hiểu (Listening Comprehension · 100 câu / 45 phút)
             </h4>
-            <div className="border border-[#D1D5DB] rounded-[2px] overflow-hidden">
+            <div className="border border-[#D1D5DB] rounded-[2px] overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F1F1F1] text-[#111111] font-semibold border-b border-[#D1D5DB]">
@@ -7073,7 +7073,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
               <BookOpen size={16} className="text-[#1D4ED8]" />
               II. Cấu trúc phần thi Đọc hiểu (Reading Comprehension · 100 câu / 75 phút)
             </h4>
-            <div className="border border-[#D1D5DB] rounded-[2px] overflow-hidden">
+            <div className="border border-[#D1D5DB] rounded-[2px] overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#F1F1F1] text-[#111111] font-semibold border-b border-[#D1D5DB]">
@@ -7185,7 +7185,7 @@ const TestManagementPage = ({ classroomScope = '', initialTest = null }) => {
             </div>
           )}
           <div className="flex justify-between items-center text-xs text-[#4B5563] pt-2 border-t border-[#E5E7EB] flex-wrap gap-2">
-            <span className="truncate max-w-[550px] font-mono text-[11px] text-[#6B7280]">
+            <span className="truncate max-w-full sm:max-w-[550px] font-mono text-[11px] text-[#6B7280]">
               {previewImageModalUrl}
             </span>
             <button
