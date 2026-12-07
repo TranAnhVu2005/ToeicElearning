@@ -750,7 +750,19 @@ const DictationTakePage = () => {
     const handleKeyDown = (e) => {
       if (showShortcutsModal) return;
 
-      if (e.code === 'Space' && (e.ctrlKey || e.altKey || document.activeElement !== textareaRef.current)) {
+      // Bỏ qua toàn bộ phím tắt Dictation khi người dùng đang nhập ở ô khác ngoài ô chép chính tả (ví dụ khung chat Trợ lý AI Nuna)
+      const activeEl = e.target instanceof Element ? e.target : document.activeElement;
+      const isDictationInput = activeEl === textareaRef.current;
+      const isOtherEditable =
+        activeEl &&
+        !isDictationInput &&
+        (activeEl.tagName === 'INPUT' ||
+          activeEl.tagName === 'TEXTAREA' ||
+          activeEl.tagName === 'SELECT' ||
+          activeEl.isContentEditable);
+      if (isOtherEditable) return;
+
+      if (e.code === 'Space' && (e.ctrlKey || e.altKey || !isDictationInput)) {
         e.preventDefault();
         togglePlayAudio();
       }

@@ -14,7 +14,10 @@
 --     USE toeiclearning;
 
 select * from user;
-update user set role_id="" where id="ab36957c-07f5-4a76-b7b9-cee5631c55b9";
+delete from user where id = 'ef636ee1-1133-4243-9976-55fd86a3812e';
+UPDATE user
+SET role_id = '0d0bcedb-aeaa-11f1-b6c1-c0e43471a03a'
+WHERE id = 'ab36957c-07f5-4a76-b7b9-cee5631c55b9';
 SET NAMES utf8mb4;
 USE defaultdb;
 select * from test;
